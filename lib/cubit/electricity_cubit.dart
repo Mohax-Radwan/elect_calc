@@ -274,15 +274,18 @@ class ElectricityCubit extends Cubit<ElectricityState> {
 
   /// بتضيف قراءة بالقراءة الحالية بس، والسابقة بتتجاب أوتوماتيك
   /// (آخر قراءة مسجّلة أو قراءة البداية). لو دي أول قراءة خالص بتتسجل كنقطة بداية.
-  /// بترجّع القراءة اللي اتسجلت، أو null لو مفيش مستخدم أو القراءة أقل من السابقة.
+  /// [isReset] = true لو القراءة أقل من السابقة بسبب تصفير أو تغيير عداد.
+  /// بترجّع القراءة اللي اتسجلت، أو null لو مفيش مستخدم أو القراءة أقل من السابقة من غير isReset.
   Future<MeterRecord?> addReading({
     required double current,
     DateTime? date,
     String? note,
+    bool isReset = false,
   }) async {
     if (_uid == null) return null;
-    final prev = state.lastReading ?? current;
-    if (current < prev) return null;
+    // لو تصفير أو تغيير عداد: الاستهلاك محسوب من الصفر
+    final prev = isReset ? 0.0 : (state.lastReading ?? current);
+    if (!isReset && current < prev) return null;
 
     final now = DateTime.now();
     var when = date == null
@@ -303,6 +306,7 @@ class ElectricityCubit extends Cubit<ElectricityState> {
       costEgp: ElectricityTariffCalculator.calculateCostEgp(kwh),
       date: when,
       note: note,
+      isReset: isReset,
     );
 
     try {

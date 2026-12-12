@@ -9,6 +9,10 @@ class MeterRecord {
   final DateTime date;
   final String? note;
 
+  /// true لو القراءة دي بعد تصفير أو تغيير عداد (الاستهلاك محسوب من الصفر،
+  /// و previousReading بيتخزن 0)
+  final bool isReset;
+
   MeterRecord({
     required this.id,
     required this.previousReading,
@@ -17,6 +21,7 @@ class MeterRecord {
     required this.costEgp,
     required this.date,
     this.note,
+    this.isReset = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -27,6 +32,7 @@ class MeterRecord {
     'costEgp': costEgp,
     'date': date.toIso8601String(),
     if (note != null) 'note': note,
+    if (isReset) 'isReset': true,
   };
 
   factory MeterRecord.fromMap(Map<String, dynamic> map) => MeterRecord(
@@ -37,6 +43,7 @@ class MeterRecord {
     costEgp: (map['costEgp'] as num).toDouble(),
     date: DateTime.parse(map['date']),
     note: map['note'] as String?,
+    isReset: map['isReset'] as bool? ?? false,
   );
 
   String toJson() => json.encode(toMap());

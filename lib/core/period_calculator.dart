@@ -66,10 +66,9 @@ class PeriodCalculator {
 
   /// بتحسب ملخص الدورة الحالية.
   ///
-  /// استهلاك الدورة = آخر قراءة في الدورة − قراءة البداية، وقراءة البداية هي:
-  /// 1) آخر قراءة مسجّلة قبل بداية الدورة، أو
-  /// 2) startingReading من الإعدادات، أو
-  /// 3) القراءة السابقة لأقدم قراءة في الدورة (لو مفيش غير كده)
+  /// استهلاك الدورة = مجموع `consumptionKwh` لقراءات الدورة. كل قراءة
+  /// استهلاكها محسوب من اللي قبلها (أو من الصفر لو isReset)، فالتصفير
+  /// وتغيير العداد بيتحسبوا صح.
   ///
   /// الأيام اللي عدّت بتتحسب لحد تاريخ آخر قراءة (مش النهارده)
   /// عشان المتوسط اليومي ميقلش لو المستخدم نسي يسجل قراءة.
@@ -85,9 +84,6 @@ class PeriodCalculator {
     final totalDays = _daysBetween(start, next);
 
     final sorted = [...records]..sort((a, b) => a.date.compareTo(b.date));
-    final before = sorted
-        .where((r) => _dateOnly(r.date).isBefore(start))
-        .toList();
     final inPeriod = sorted.where((r) {
       final d = _dateOnly(r.date);
       return !d.isBefore(start) && d.isBefore(next);
@@ -105,11 +101,7 @@ class PeriodCalculator {
     }
 
     final latest = inPeriod.last;
-    final baseline = before.isNotEmpty
-        ? before.last.currentReading
-        : (settings.startingReading ?? inPeriod.first.previousReading);
-
-    final kwh = latest.currentReading - baseline;
+    final kwh = inPeriod.fold<double>(0.0, (sum, r) => sum + r.consumptionKwh);
     final lastDate = _dateOnly(latest.date);
 
     return PeriodSummary(

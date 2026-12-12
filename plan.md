@@ -87,7 +87,7 @@
 - بعد الحفظ اعرض نتيجة الحساب (الشريحة والتفاصيل) في Dialog أو SnackBar بدل ما تبقى متخزنة في State الشاشة.
 - الزر في الـ Home يفتح الـ sheet.
 
-### [ ] الخطوة 7: القراءة الأقل من السابقة (تصفير أو تغيير عداد)
+### [x] الخطوة 7: القراءة الأقل من السابقة (تصفير أو تغيير عداد)
 **الملفات:** `widgets/add_reading_sheet.dart` + `models/app_models.dart` + `cubit/electricity_cubit.dart`
 - لو الحالية < السابقة: اعرض Dialog "القراءة أقل من السابقة، هل ده تصفير أو تغيير عداد؟" (نعم / لا، هصحح الرقم).
 - لو نعم: احفظ القراءة بعلامة `isReset: true` (حقل جديد في `MeterRecord` افتراضي false) والاستهلاك = القراءة الحالية من الصفر.
@@ -99,7 +99,7 @@
 - انقل قايمة "سجل القراءات السابقة" من `meter_calculator_screen` لشاشة جديدة، وبعدين امسح `meter_calculator_screen.dart` وشيل الاستيراد من `main.dart`، وامسح دالة `addMeterRecord(prev, curr)` القديمة من الـ Cubit (الخطوة 6 سابتها عشان الشاشة القديمة تفضل تشتغل). التاب التاني يفتح السجل.
 - كل عنصر فيه: الاستهلاك، التكلفة، الشريحة، التاريخ، الملاحظة.
 - ضيف تعديل (القراءة، التاريخ، الملاحظة) وحذف.
-- بعد أي تعديل أو حذف أعد حساب `previousReading` و `consumptionKwh` و `costEgp` للقراءة المتأثرة والقراءة اللي بعدها مباشرة (في Batch واحد على Firestore).
+- بعد أي تعديل أو حذف أعد حساب `previousReading` و `consumptionKwh` و `costEgp` للقراءة المتأثرة والقراءة اللي بعدها مباشرة (في Batch واحد على Firestore). القراءة اللي `isReset` ليها دايمًا `previousReading = 0` والاستهلاك = القراءة نفسها: متغيّرهاش لما تتعدل القراءة اللي قبلها، ولو القراءة المعدّلة نفسها `isReset` خلّي `previousReading = 0`.
 
 ### [ ] الخطوة 9: التحليلات - مقارنة الفترات
 **الملفات:** `screens/charts_and_budget_screen.dart` (أو غيّر اسمها `analytics_screen.dart`) + `core/period_calculator.dart`
@@ -158,3 +158,4 @@
 - الخطوة 4: ملف جديد `core/period_calculator.dart` (`PeriodCalculator.summarize` و`PeriodSummary`). في `ElectricityState` اتشالوا `latestMonthCost/latestMonthKwh` واتضافوا `periodSummary, periodKwh, periodCost, periodBreakdown, dailyAverageKwh, projectedKwh, projectedCost`. `charts_and_budget_screen.dart` بقى بيستخدم `periodCost`. الأيام بتتحسب لحد تاريخ آخر قراءة، ولسه `isReset` متعالجش (الخطوة 7).
 - الخطوة 5: ملف جديد `screens/home_screen.dart` (`HomeScreen(onAddReading)`: فترة الدورة، الاستهلاك والتكلفة، كارت الشريحة مع شريط تقدم، المتوسط والتوقع، حالة فاضية، وFAB إضافة قراءة). `main.dart`: 5 تابات (الرئيسية، القراءات=MeterCalculatorScreen مؤقتاً، التحليلات، الأجهزة، حسابي) وزر الإضافة بيفتح تاب القراءات (index 1) لحد الخطوة 6.
 - الخطوة 6: ملف جديد `widgets/add_reading_sheet.dart` (`showAddReadingSheet(context)`: القراءة الحالية بالصوت/OCR، التاريخ، ملاحظة، والسابقة أوتوماتيك، وبعد الحفظ Dialog فيه النتيجة). `MeterRecord` فيه `note` اختياري. الـ Cubit: `addReading({current, date, note})` الجديدة + getters `lastRecord` و`lastReading` في الـ State. القراءة الأقل من السابقة لسه بتتمنع برسالة (الخطوة 7). زر الرئيسية بقى بيفتح الـ sheet. `addMeterRecord` القديمة لسه موجودة للشاشة القديمة وهتتمسح في الخطوة 8.
+- الخطوة 7: `MeterRecord.isReset` (افتراضي false). في الـ sheet لو الحالية < السابقة بيظهر Dialog (أيوه عداد جديد / لا هصحح). الـ Cubit: `addReading(..., isReset)` بيحسب الاستهلاك من الصفر ويخزن previousReading=0. `PeriodCalculator.summarize` بقى استهلاك الدورة = مجموع `consumptionKwh` لقراءات الدورة (بدل آخر قراءة − قراءة البداية)، فالتصفير بيتحسب صح.

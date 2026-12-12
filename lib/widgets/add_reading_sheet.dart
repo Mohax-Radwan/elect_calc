@@ -68,12 +68,35 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
       setState(() => _error = 'اكتب رقم صحيح للقراءة');
       return;
     }
+    var isReset = false;
     if (prev != null && curr < prev) {
-      setState(
-        () => _error =
-            'القراءة الحالية لازم تكون أكبر من أو تساوي السابقة ($prev)',
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('القراءة أقل من السابقة'),
+          content: Text(
+            'القراءة السابقة كانت $prev والحالية $curr.\n'
+            'هل ده تصفير للعداد أو تغيير عداد؟',
+            style: const TextStyle(height: 1.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('لا، هصحح الرقم'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('أيوه، عداد جديد'),
+            ),
+          ],
+        ),
       );
-      return;
+      if (!mounted) return;
+      if (confirmed != true) {
+        setState(() => _error = 'صحّح الرقم (القراءة السابقة $prev)');
+        return;
+      }
+      isReset = true;
     }
 
     setState(() {
@@ -87,6 +110,7 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
         current: curr,
         date: _date,
         note: note.isEmpty ? null : note,
+        isReset: isReset,
       );
       if (!mounted) return;
       if (record == null) {
@@ -233,6 +257,13 @@ Future<void> _showResultDialog(BuildContext context, MeterRecord rec) {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (rec.isReset) ...[
+                    const Text(
+                      'اتسجلت كتصفير أو عداد جديد، فالاستهلاك محسوب من الصفر.',
+                      style: TextStyle(fontSize: 13, height: 1.4),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Text(
                     'من القراءة السابقة: ${rec.consumptionKwh.toStringAsFixed(1)} ك.و.س',
                   ),
