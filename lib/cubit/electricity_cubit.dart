@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/period_calculator.dart';
 import '../models/app_models.dart';
 
 class ElectricityState {
@@ -22,11 +23,33 @@ class ElectricityState {
     this.settingsLoaded = false,
   });
 
-  double get latestMonthCost =>
-      records.isNotEmpty ? records.first.costEgp : 0.0;
+  // ---------------- حسابات الدورة الحالية ----------------
+  PeriodSummary get periodSummary => PeriodCalculator.summarize(
+    records: records,
+    settings: settings,
+    now: DateTime.now(),
+  );
 
-  double get latestMonthKwh =>
-      records.isNotEmpty ? records.first.consumptionKwh : 0.0;
+  /// استهلاك الدورة الحالية (ك.و.س)
+  double get periodKwh => periodSummary.consumptionKwh;
+
+  /// تكلفة الدورة الحالية لحد دلوقتي
+  double get periodCost =>
+      ElectricityTariffCalculator.calculateCostEgp(periodKwh);
+
+  /// تفاصيل الشريحة والحساب للدورة الحالية
+  TariffBreakdown get periodBreakdown =>
+      ElectricityTariffCalculator.calculateDetailedBreakdown(periodKwh);
+
+  /// متوسط الاستهلاك اليومي
+  double get dailyAverageKwh => periodSummary.dailyAverageKwh;
+
+  /// توقع استهلاك آخر الدورة
+  double get projectedKwh => periodSummary.projectedKwh;
+
+  /// توقع تكلفة آخر الدورة
+  double get projectedCost =>
+      ElectricityTariffCalculator.calculateCostEgp(projectedKwh);
 
   double get totalAppliancesMonthlyKwh =>
       appliances.fold(0.0, (sum, item) => sum + item.monthlyKwh);

@@ -62,7 +62,7 @@
 - في `AuthGate`: لو المستخدم داخل وـ `settings.onboardingDone == false` افتح الـ Onboarding بدل `MainNavigationScreen` (استنى لحد ما `state.settingsLoaded == true` عشان متظهرش الشاشة غلط، الحقل ده اتضاف في الخطوة 2).
 - نفس الشاشة هنعيد استخدامها في الخطوة 14 للتعديل.
 
-### [ ] الخطوة 4: حسابات الفترة (دوال بس من غير UI)
+### [x] الخطوة 4: حسابات الفترة (دوال بس من غير UI)
 **الملفات:** ملف جديد `core/period_calculator.dart` (دوال static نقية) + `cubit/electricity_cubit.dart`
 - من `billingCycleDay` و تاريخ النهارده: احسب بداية ونهاية الدورة الحالية وعدد الأيام اللي عدّت وعدد أيام الدورة.
 - استهلاك الفترة الحالية = آخر قراءة في الدورة − (آخر قراءة قبل بداية الدورة، أو `startingReading` لو مفيش).
@@ -155,3 +155,4 @@
 - الخطوة 1: في `models/app_models.dart` اتضاف كلاس `UserSettings` (billingCycleDay, startingReading, alertTierEnabled, alertTierThresholdKwh, reminderEnabled, onboardingDone) مع `copyWith(clearStartingReading)` و`toMap`/`fromMap(Map?)` بقيم افتراضية. واتضاف `ElectricityTariffCalculator.tierLimits` و`nextTierLimit(kwh)` (بترجع null بعد 1000). الحساب نفسه ماتغيّرش.
 - الخطوة 2: في `cubit/electricity_cubit.dart` اتضاف `settings` و`settingsLoaded` في `ElectricityState` (و`copyWith`)، ومستند المستخدم بيتسمع له مرة واحدة للميزانية والإعدادات، وفيه `updateSettings(UserSettings)` بتكتب في `users/{uid}.settings`. المستخدمين القدام (من غير settings) هيطلعلهم `onboardingDone=false`.
 - الخطوة 3: ملف جديد `screens/onboarding_screen.dart` (`OnboardingScreen({isEditing = false})`: يوم الدورة Dropdown 1-28، قراءة البداية مع الصوت/OCR، سويتشين، زر ابدأ/حفظ). و`main.dart`: `AuthGate` بقى بيستنى `settingsLoaded` وبيفتح الـ Onboarding لو `onboardingDone == false`. في الخطوة 14 استخدم `OnboardingScreen(isEditing: true)`.
+- الخطوة 4: ملف جديد `core/period_calculator.dart` (`PeriodCalculator.summarize` و`PeriodSummary`). في `ElectricityState` اتشالوا `latestMonthCost/latestMonthKwh` واتضافوا `periodSummary, periodKwh, periodCost, periodBreakdown, dailyAverageKwh, projectedKwh, projectedCost`. `charts_and_budget_screen.dart` بقى بيستخدم `periodCost`. الأيام بتتحسب لحد تاريخ آخر قراءة، ولسه `isReset` متعالجش (الخطوة 7).

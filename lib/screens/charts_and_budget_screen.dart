@@ -52,7 +52,7 @@ class ChartsAndBudgetScreen extends StatelessWidget {
       body: BlocBuilder<ElectricityCubit, ElectricityState>(
         builder: (context, state) {
           final budget = state.monthlyBudget;
-          final spent = state.latestMonthCost;
+          final spent = state.periodCost;
           final remaining = (budget - spent).clamp(0.0, budget);
           final ratio = budget > 0 ? (spent / budget).clamp(0.0, 1.0) : 0.0;
           final isOverBudget = spent > budget;

@@ -145,10 +145,9 @@ class UserSettings {
   factory UserSettings.fromMap(Map<String, dynamic>? map) {
     if (map == null) return const UserSettings();
     return UserSettings(
-      billingCycleDay: ((map['billingCycleDay'] as num?)?.toInt() ?? 1).clamp(
-        1,
-        28,
-      ),
+      billingCycleDay: ((map['billingCycleDay'] as num?)?.toInt() ?? 1)
+          .clamp(1, 28)
+          .toInt(),
       startingReading: (map['startingReading'] as num?)?.toDouble(),
       alertTierEnabled: map['alertTierEnabled'] as bool? ?? true,
       alertTierThresholdKwh:
