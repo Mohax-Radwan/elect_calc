@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../core/period_calculator.dart';
 import '../cubit/electricity_cubit.dart';
 import '../models/app_models.dart';
+import '../services/notification_service.dart';
 import 'spike_banner.dart';
 import 'voice_and_ocr_inputs.dart';
 
@@ -44,6 +45,9 @@ void _showTierAlertSnack(BuildContext context, MeterRecord rec) {
         duration: const Duration(seconds: 6),
       ),
     );
+
+  // إشعار فعلي على الجهاز (الخطوة 15)
+  NotificationService.instance.showTierAlert(alert);
 }
 
 class _AddReadingSheet extends StatefulWidget {
@@ -201,9 +205,7 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
             OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(Icons.calendar_today),
-              label: Text(
-                'التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}',
-              ),
+              label: Text('التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}'),
             ),
             const SizedBox(height: 12),
             TextField(

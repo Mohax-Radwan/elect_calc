@@ -10,11 +10,17 @@ import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/readings_history_screen.dart';
+import 'services/notification_service.dart';
 import 'widgets/add_reading_sheet.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  try {
+    await NotificationService.instance.init();
+  } catch (_) {
+    // لو الإشعارات فشلت التطبيق يكمّل عادي من غيرها
+  }
   runApp(const ElectricityCalculatorApp());
 }
 
@@ -25,20 +31,45 @@ class ElectricityCalculatorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => ElectricityCubit(),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'حاسبة الكهرباء',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-          useMaterial3: true,
-        ),
-        builder: (context, child) {
-          return Directionality(
-            textDirection: TextDirection.rtl,
-            child: child!,
-          );
+      // بيجدول التذكيرات/يلغيها لما الإعدادات تتحمّل أو تتغيّر أو المستخدم يخرج
+      child: BlocListener<ElectricityCubit, ElectricityState>(
+        listenWhen: (prev, curr) {
+          final loggedOut = prev.settingsLoaded && !curr.settingsLoaded;
+          final justLoaded = !prev.settingsLoaded && curr.settingsLoaded;
+          final changed =
+              curr.settingsLoaded &&
+              (prev.settings.reminderEnabled != curr.settings.reminderEnabled ||
+                  prev.settings.alertTierEnabled !=
+                      curr.settings.alertTierEnabled ||
+                  prev.settings.billingCycleDay !=
+                      curr.settings.billingCycleDay);
+          return loggedOut || justLoaded || changed;
         },
-        home: const AuthGate(),
+        listener: (context, state) {
+          if (!state.settingsLoaded) {
+            NotificationService.instance.cancelAll();
+          } else {
+            NotificationService.instance.syncReminders(
+              settings: state.settings,
+              now: DateTime.now(),
+            );
+          }
+        },
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'حاسبة الكهرباء',
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+            useMaterial3: true,
+          ),
+          builder: (context, child) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: child!,
+            );
+          },
+          home: const AuthGate(),
+        ),
       ),
     );
   }
