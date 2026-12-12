@@ -107,7 +107,7 @@
 - كارت "الفترة دي مقابل اللي فاتت": الفرق بالك.و.س والجنيه والنسبة المئوية، وسهم لأعلى/لأسفل بلون مناسب.
 - حوّل الـ Bar Chart الحالي يعرض استهلاك كل **فترة** بدل كل قراءة.
 
-### [ ] الخطوة 10: التحليلات - توزيع الاستهلاك اليومي
+### [x] الخطوة 10: التحليلات - توزيع الاستهلاك اليومي
 **الملفات:** نفس شاشة التحليلات + `core/period_calculator.dart`
 - بين كل قراءتين وزّع الاستهلاك بالتساوي على الأيام اللي بينهم، وارسم chart (أعمدة أو خط) لاستهلاك كل يوم في الفترة الحالية.
 - اكتب تحته جملة بسيطة: "أعلى فترة استهلاك كانت من ... إلى ...".
@@ -161,3 +161,4 @@
 - الخطوة 7: `MeterRecord.isReset` (افتراضي false). في الـ sheet لو الحالية < السابقة بيظهر Dialog (أيوه عداد جديد / لا هصحح). الـ Cubit: `addReading(..., isReset)` بيحسب الاستهلاك من الصفر ويخزن previousReading=0. `PeriodCalculator.summarize` بقى استهلاك الدورة = مجموع `consumptionKwh` لقراءات الدورة (بدل آخر قراءة − قراءة البداية)، فالتصفير بيتحسب صح.
 - الخطوة 8: ملف جديد `screens/readings_history_screen.dart` (سجل القراءات + FAB إضافة + قايمة تعديل/حذف + Dialog تعديل). الـ Cubit: `updateRecord(id, current, date, note)` بترجّع رسالة خطأ أو null، و`deleteRecord` بيعيد حساب القراءة اللي بعدها في Batch (القراءة اللي `isReset` متتغيرش، وقراءة عادية بقت أقل من اللي قبلها بتتحول isReset). اتشالت `addMeterRecord` القديمة. `main.dart` تاب القراءات بقى `ReadingsHistoryScreen`. المستخدم لازم يمسح `meter_calculator_screen.dart` يدوياً.
 - الخطوة 9: في `core/period_calculator.dart` اتضافوا `PeriodTotal` و`PeriodComparison` و`PeriodCalculator.history(records, settings, now)` (دورات من أول قراءة لحد الحالية، آخر عنصر هو الحالية) و`compareWithPrevious(history, summary)` (بتقارن **توقع** الدورة الحالية بالدورة السابقة، وبترجّع null لو مفيش بيانات كفاية) مع ثابت `minDaysForReliableProjection = 7`. في `charts_and_budget_screen.dart` (اسمه لسه زي ما هو) اتضاف كارت "الدورة دي مقابل اللي فاتت" (سهم وفرق بالك.و.س والجنيه والنسبة) والـ Bar Chart بقى عمود لكل دورة (آخر 6، الحالية برتقالي). الحسابات بتتعمل في الشاشة من `state.records` و`state.settings` من غير تعديل في الـ Cubit.
+- الخطوة 10: في `core/period_calculator.dart` اتضافوا `DailyPoint` و`UsageSegment` و`DailyDistribution` و`PeriodCalculator.dailyDistribution(records, settings, now)` (بتوزّع استهلاك كل قراءة بالتساوي على الأيام اللي بينها وبين اللي قبلها، بس الأيام اللي جوه الدورة الحالية، فمجموع الأيام = استهلاك الدورة؛ القراءة الأولى من غير سابقة مش بتتوزّع؛ الأيام لحد تاريخ آخر قراءة). في `charts_and_budget_screen.dart` اتضاف Bar Chart لاستهلاك كل يوم في الدورة الحالية وتحته جملة "أعلى فترة استهلاك كانت من ... إلى ..." (على أساس أعلى متوسط يومي بين قراءتين)، وحالة فاضية لو مفيش استهلاك.

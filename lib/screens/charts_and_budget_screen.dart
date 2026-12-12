@@ -78,6 +78,13 @@ class ChartsAndBudgetScreen extends StatelessWidget {
               ? history.sublist(history.length - _maxPeriodsInChart)
               : history;
 
+          // ---- توزيع الاستهلاك اليومي (الخطوة 10) ----
+          final daily = PeriodCalculator.dailyDistribution(
+            records: state.records,
+            settings: state.settings,
+            now: DateTime.now(),
+          );
+
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -218,6 +225,20 @@ class ChartsAndBudgetScreen extends StatelessWidget {
                           ),
                         )
                       : _PeriodsBarChart(periods: shownPeriods),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // الاستهلاك اليومي في الدورة الحالية (الخطوة 10)
+              const Text(
+                'الاستهلاك اليومي في الدورة الحالية',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+                  child: _DailyUsageChart(distribution: daily),
                 ),
               ),
             ],
@@ -419,6 +440,118 @@ class _PeriodsBarChart extends StatelessWidget {
         const SizedBox(height: 8),
         const Text(
           'تحت كل عمود: أول يوم في الدورة. البرتقالي = الدورة الحالية (لحد دلوقتي).',
+          style: TextStyle(color: Colors.black54, fontSize: 12.5, height: 1.4),
+        ),
+      ],
+    );
+  }
+}
+
+/// Bar Chart: استهلاك كل يوم في الدورة الحالية (تقديري) + أعلى فترة استهلاك
+class _DailyUsageChart extends StatelessWidget {
+  final DailyDistribution distribution;
+
+  const _DailyUsageChart({required this.distribution});
+
+  @override
+  Widget build(BuildContext context) {
+    final days = distribution.days;
+    final hasUsage = days.any((d) => d.kwh > 0);
+
+    if (days.isEmpty || !hasUsage) {
+      return const SizedBox(
+        height: 120,
+        child: Center(
+          child: Text(
+            'مفيش استهلاك مسجّل في الدورة الحالية لسه.\n'
+            'سجّل قراءتين على الأقل عشان نوزّع الاستهلاك على الأيام.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.black54, height: 1.5),
+          ),
+        ),
+      );
+    }
+
+    final df = DateFormat('d/M');
+    final peak = distribution.peak;
+
+    String peakText = '';
+    if (peak != null) {
+      final range = peak.days <= 1
+          ? 'يوم ${df.format(peak.from)}'
+          : 'من ${df.format(peak.from)} إلى ${df.format(peak.to)}';
+      peakText =
+          'أعلى فترة استهلاك كانت $range '
+          '(${peak.dailyKwh.toStringAsFixed(1)} ك.و.س في اليوم).';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 220,
+          child: BarChart(
+            BarChartData(
+              alignment: BarChartAlignment.spaceAround,
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 28,
+                    getTitlesWidget: (value, meta) {
+                      final idx = value.toInt();
+                      if (value != idx.toDouble() ||
+                          idx < 0 ||
+                          idx >= days.length) {
+                        return const SizedBox.shrink();
+                      }
+                      // بنعرض تاريخ كل 5 أيام وآخر يوم عشان الأرقام متتزاحمش
+                      final show = idx % 5 == 0 || idx == days.length - 1;
+                      if (!show) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          df.format(days[idx].date),
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              barGroups: [
+                for (var i = 0; i < days.length; i++)
+                  BarChartGroupData(
+                    x: i,
+                    barRods: [
+                      BarChartRodData(
+                        toY: days[i].kwh,
+                        color: Colors.teal,
+                        width: 6,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (peakText.isNotEmpty)
+          Text(
+            peakText,
+            style: const TextStyle(fontWeight: FontWeight.bold, height: 1.5),
+          ),
+        const SizedBox(height: 4),
+        const Text(
+          'الأرقام تقديرية: استهلاك كل قراءتين بيتوزّع بالتساوي على الأيام اللي بينهم.',
           style: TextStyle(color: Colors.black54, fontSize: 12.5, height: 1.4),
         ),
       ],

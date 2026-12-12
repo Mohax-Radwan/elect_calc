@@ -120,6 +120,48 @@ class PeriodComparison {
       daysPassed < PeriodCalculator.minDaysForReliableProjection;
 }
 
+/// استهلاك يوم واحد (تقديري: موزّع بالتساوي بين القراءات)
+class DailyPoint {
+  final DateTime date;
+  final double kwh;
+
+  const DailyPoint({required this.date, required this.kwh});
+}
+
+/// المدة اللي بين قراءتين (جوه الدورة الحالية) ومتوسط استهلاكها اليومي
+class UsageSegment {
+  final DateTime from;
+  final DateTime to;
+  final double kwh;
+
+  const UsageSegment({required this.from, required this.to, required this.kwh});
+
+  /// عدد الأيام في المدة (بيشمل اليوم الأول والأخير)
+  int get days =>
+      DateTime.utc(to.year, to.month, to.day)
+          .difference(DateTime.utc(from.year, from.month, from.day))
+          .inDays +
+      1;
+
+  /// متوسط الاستهلاك اليومي في المدة دي
+  double get dailyKwh => days > 0 ? kwh / days : 0.0;
+}
+
+/// توزيع استهلاك الدورة الحالية على الأيام
+class DailyDistribution {
+  /// يوم بيوم من أول الدورة لحد تاريخ آخر قراءة
+  final List<DailyPoint> days;
+
+  /// المدة الأعلى في متوسط الاستهلاك اليومي (null لو مفيش استهلاك)
+  final UsageSegment? peak;
+
+  const DailyDistribution({required this.days, this.peak});
+
+  static const empty = DailyDistribution(days: []);
+
+  bool get isEmpty => days.isEmpty;
+}
+
 /// دوال نقية (من غير Firebase ولا UI) لحسابات الدورة
 class PeriodCalculator {
   /// أقل عدد أيام عشان نعتبر التوقع موثوق (قبلها بنعرض تنبيه إنه تقريبي)
@@ -271,6 +313,65 @@ class PeriodCalculator {
       currentKwhSoFar: summary.consumptionKwh,
       projectedKwh: projected,
       projectedCostEgp: ElectricityTariffCalculator.calculateCostEgp(projected),
+    );
+  }
+
+  /// بتوزّع استهلاك الدورة الحالية على الأيام.
+  ///
+  /// استهلاك كل قراءة بيتوزّع بالتساوي على الأيام من اليوم اللي بعد القراءة
+  /// اللي قبلها لحد يوم القراءة نفسها (بس الأيام اللي جوه الدورة الحالية،
+  /// فمجموع الأيام = استهلاك الدورة). القراءة الأولى خالص (من غير قراءة قبلها)
+  /// مش معروف بدأ منين استهلاكها، فمش بتتوزّع.
+  ///
+  /// الأيام بتتعرض من أول الدورة لحد تاريخ آخر قراءة.
+  static DailyDistribution dailyDistribution({
+    required List<MeterRecord> records,
+    required UserSettings settings,
+    required DateTime now,
+  }) {
+    final summary = summarize(records: records, settings: settings, now: now);
+    if (!summary.hasReadings) return DailyDistribution.empty;
+
+    final start = summary.start;
+    final amounts = List<double>.filled(summary.daysPassed, 0.0);
+    final segments = <UsageSegment>[];
+
+    final asc = [...records]..sort((a, b) => a.date.compareTo(b.date));
+    for (var i = 1; i < asc.length; i++) {
+      final r = asc[i];
+      final to = _dateOnly(r.date);
+      if (to.isBefore(start) || !to.isBefore(summary.nextStart)) continue;
+      if (r.consumptionKwh <= 0) continue;
+
+      final prev = _dateOnly(asc[i - 1].date);
+      var from = DateTime(prev.year, prev.month, prev.day + 1);
+      if (from.isAfter(to)) from = to; // أكتر من قراءة في نفس اليوم
+      if (from.isBefore(start)) from = start;
+
+      final n = _daysBetween(from, to) + 1;
+      final perDay = r.consumptionKwh / n;
+      final offset = _daysBetween(start, from);
+      for (var k = 0; k < n; k++) {
+        final idx = offset + k;
+        if (idx >= 0 && idx < amounts.length) amounts[idx] += perDay;
+      }
+      segments.add(UsageSegment(from: from, to: to, kwh: r.consumptionKwh));
+    }
+
+    UsageSegment? peak;
+    for (final s in segments) {
+      if (peak == null || s.dailyKwh > peak.dailyKwh) peak = s;
+    }
+
+    return DailyDistribution(
+      days: [
+        for (var i = 0; i < amounts.length; i++)
+          DailyPoint(
+            date: DateTime(start.year, start.month, start.day + i),
+            kwh: amounts[i],
+          ),
+      ],
+      peak: peak,
     );
   }
 }
