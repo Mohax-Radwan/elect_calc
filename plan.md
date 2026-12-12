@@ -71,7 +71,7 @@
 - ضيف في `ElectricityState` getters: `periodKwh`, `periodCost`, `dailyAverageKwh`, `projectedKwh`, `projectedCost`, `periodBreakdown` (TariffBreakdown).
 - استبدل `latestMonthCost` و `latestMonthKwh` باللي فوق وعدّل أي مكان بيستخدمهم.
 
-### [ ] الخطوة 5: الشاشة الرئيسية (Home)
+### [x] الخطوة 5: الشاشة الرئيسية (Home)
 **الملفات:** ملف جديد `screens/home_screen.dart` + `main.dart`
 - كروت: إجمالي استهلاك الفترة، التكلفة التقديرية، الشريحة الحالية + المتبقي للشريحة الجاية (استخدم `periodBreakdown`)، المتوسط اليومي والتوقع لآخر الشهر.
 - زر كبير "إضافة قراءة" (لسه مش شغال، هيفتح الـ sheet في الخطوة 6).
@@ -156,3 +156,4 @@
 - الخطوة 2: في `cubit/electricity_cubit.dart` اتضاف `settings` و`settingsLoaded` في `ElectricityState` (و`copyWith`)، ومستند المستخدم بيتسمع له مرة واحدة للميزانية والإعدادات، وفيه `updateSettings(UserSettings)` بتكتب في `users/{uid}.settings`. المستخدمين القدام (من غير settings) هيطلعلهم `onboardingDone=false`.
 - الخطوة 3: ملف جديد `screens/onboarding_screen.dart` (`OnboardingScreen({isEditing = false})`: يوم الدورة Dropdown 1-28، قراءة البداية مع الصوت/OCR، سويتشين، زر ابدأ/حفظ). و`main.dart`: `AuthGate` بقى بيستنى `settingsLoaded` وبيفتح الـ Onboarding لو `onboardingDone == false`. في الخطوة 14 استخدم `OnboardingScreen(isEditing: true)`.
 - الخطوة 4: ملف جديد `core/period_calculator.dart` (`PeriodCalculator.summarize` و`PeriodSummary`). في `ElectricityState` اتشالوا `latestMonthCost/latestMonthKwh` واتضافوا `periodSummary, periodKwh, periodCost, periodBreakdown, dailyAverageKwh, projectedKwh, projectedCost`. `charts_and_budget_screen.dart` بقى بيستخدم `periodCost`. الأيام بتتحسب لحد تاريخ آخر قراءة، ولسه `isReset` متعالجش (الخطوة 7).
+- الخطوة 5: ملف جديد `screens/home_screen.dart` (`HomeScreen(onAddReading)`: فترة الدورة، الاستهلاك والتكلفة، كارت الشريحة مع شريط تقدم، المتوسط والتوقع، حالة فاضية، وFAB إضافة قراءة). `main.dart`: 5 تابات (الرئيسية، القراءات=MeterCalculatorScreen مؤقتاً، التحليلات، الأجهزة، حسابي) وزر الإضافة بيفتح تاب القراءات (index 1) لحد الخطوة 6.

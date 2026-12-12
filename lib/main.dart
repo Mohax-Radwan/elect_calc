@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'cubit/electricity_cubit.dart';
 import 'screens/appliances_screen.dart';
 import 'screens/charts_and_budget_screen.dart';
+import 'screens/home_screen.dart';
 import 'screens/meter_calculator_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
@@ -52,31 +53,38 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
 
-  final List<Widget> _screens = const [
-    MeterCalculatorScreen(),
-    ChartsAndBudgetScreen(),
-    AppliancesScreen(),
-    ProfileScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final screens = <Widget>[
+      // مؤقتاً زر "إضافة قراءة" بيفتح تاب القراءات (هيتبدل بـ bottom sheet في الخطوة 6)
+      HomeScreen(onAddReading: () => setState(() => _selectedIndex = 1)),
+      const MeterCalculatorScreen(),
+      const ChartsAndBudgetScreen(),
+      const AppliancesScreen(),
+      const ProfileScreen(),
+    ];
+
     return Scaffold(
-      body: _screens[_selectedIndex],
+      body: screens[_selectedIndex],
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: (index) =>
             setState(() => _selectedIndex = index),
         destinations: const [
           NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'الرئيسية',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.speed_outlined),
             selectedIcon: Icon(Icons.speed),
-            label: 'العداد',
+            label: 'القراءات',
           ),
           NavigationDestination(
             icon: Icon(Icons.pie_chart_outline),
             selectedIcon: Icon(Icons.pie_chart),
-            label: 'الميزانية والرسوم',
+            label: 'التحليلات',
           ),
           NavigationDestination(
             icon: Icon(Icons.kitchen_outlined),
