@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubit/electricity_cubit.dart';
 import '../widgets/voice_and_ocr_inputs.dart';

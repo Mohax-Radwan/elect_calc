@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../core/period_calculator.dart';
 
@@ -40,7 +40,7 @@ class SpikeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${prefix}متوسطك اليومي كان '
+                  '$prefixمتوسطك اليومي كان '
                   '${spike.dailyKwh.toStringAsFixed(1)} ك.و.س مقابل '
                   '${spike.baselineDailyKwh.toStringAsFixed(1)} ك.و.س المعتاد '
                   '(حوالي ${spike.ratio.toStringAsFixed(1)} مرة).',

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/period_calculator.dart';
 
 /// بانر أصفر: "فاضلك X ك.و.س وتدخل شريحة أعلى" (بيتعرض في الـ Home)
