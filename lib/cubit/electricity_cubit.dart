@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:elect_calc/services/local_cashe.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../core/period_calculator.dart';
 import '../models/app_models.dart';
 
@@ -97,12 +96,6 @@ class ElectricityCubit extends Cubit<ElectricityState> {
 
   static const double _defaultBudget = 500.0;
 
-  // مفاتيح التخزين القديم على الموبايل (بنستخدمها مرة واحدة بس للنقل)
-  static const _budgetKey = 'monthly_budget';
-  static const _recordsKey = 'meter_records';
-  static const _appliancesKey = 'appliances_list';
-  static const _migratedKey = 'local_data_migrated_to_firestore';
-
   static ElectricityState _emptyState() => ElectricityState(
     monthlyBudget: _defaultBudget,
     records: [],
@@ -145,14 +138,11 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     }
 
     final uid = user.uid;
-    // الأول نعرض اللي في الكاش فورًا، من غير ما نستنى النت ولا النقل القديم
+    // الأول نعرض اللي في الكاش فورًا، من غير ما نستنى النت
     await _loadFromCache(uid);
     if (isClosed || _uid != uid) return;
 
     _ensureUserDoc(user);
-    await _migrateLocalDataIfAny();
-
-    if (isClosed || _uid != uid) return;
     _listenToUserData(uid);
   }
 
@@ -251,48 +241,6 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     _budgetSub = null;
     _recordsSub = null;
     _appliancesSub = null;
-  }
-
-  // ---------------------------------------------------------------
-  // نقل البيانات القديمة (اللي كانت على الموبايل) مرة واحدة بس
-  // ---------------------------------------------------------------
-  Future<void> _migrateLocalDataIfAny() async {
-    if (_uid == null) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_migratedKey) == true) return;
-
-      final recordsJson = prefs.getStringList(_recordsKey) ?? [];
-      final appliancesJson = prefs.getStringList(_appliancesKey) ?? [];
-      final budget = prefs.getDouble(_budgetKey);
-
-      if (recordsJson.isNotEmpty ||
-          appliancesJson.isNotEmpty ||
-          budget != null) {
-        final batch = FirebaseFirestore.instance.batch();
-        for (final json in recordsJson) {
-          final r = MeterRecord.fromJson(json);
-          batch.set(_recordsCol.doc(r.id), r.toMap());
-        }
-        for (final json in appliancesJson) {
-          final a = ApplianceItem.fromJson(json);
-          batch.set(_appliancesCol.doc(a.id), a.toMap());
-        }
-        if (budget != null) {
-          batch.set(_userDoc, {
-            'monthlyBudget': budget,
-          }, SetOptions(merge: true));
-        }
-        await batch.commit().timeout(const Duration(seconds: 15));
-      }
-
-      await prefs.remove(_budgetKey);
-      await prefs.remove(_recordsKey);
-      await prefs.remove(_appliancesKey);
-      await prefs.setBool(_migratedKey, true);
-    } catch (_) {
-      // لو فشل (مفيش نت مثلاً) هنحاول تاني في المرة الجاية
-    }
   }
 
   // ---------------------------------------------------------------
