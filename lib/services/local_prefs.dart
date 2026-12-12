@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:hive_ce/hive.dart';
+import '../hive_registrar.g.dart'; // بيتولّد من build_runner (الخطوة 8)
 
 /// إعدادات على مستوى الجهاز (الثيم واللغة). بتتخزن محليًا في Hive ومش في
 /// Firestore، عشان تشتغل قبل تسجيل الدخول.
@@ -21,10 +22,20 @@ class LocalPrefs {
   static const List<String> _themeModes = [themeSystem, themeLight, themeDark];
 
   Box<String>? _box;
+  static bool _adaptersRegistered = false;
+
+  /// بتسجّل كل الـ adapters المتولّدة (MeterRecord, ApplianceItem, UserSettings)
+  /// مرة واحدة بس. بعد ما تتغيّر الموديلات شغّل build_runner تاني.
+  static void registerAdapters() {
+    if (_adaptersRegistered) return;
+    Hive.registerAdapters();
+    _adaptersRegistered = true;
+  }
 
   /// بتفتح الـ box. لو الملف بايظ (مثلاً اتقفل التطبيق في نص الكتابة) بنمسحه
   /// ونبدأ من جديد، لأن الإعدادات دي مش حرجة (الافتراضي: ثيم وإعدادات الجهاز).
   Future<void> init() async {
+    registerAdapters();
     final existing = _box;
     if (existing != null && existing.isOpen) return;
     try {

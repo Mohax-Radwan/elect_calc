@@ -1,16 +1,34 @@
 import 'dart:convert';
+import 'package:hive_ce/hive.dart';
 
+// بيتولّد بـ: dart run build_runner build --delete-conflicting-outputs
+part 'app_models.g.dart';
+
+// تحذير (Hive): أرقام الـ typeId وأرقام @HiveField متتغيّرش أبدًا بعد ما
+// التطبيق يتنزّل على أجهزة، وإلا البيانات المخزّنة هتتقري غلط. لو ضفت حقل
+// جديد خد رقم جديد (مش مستخدم قبل كده) وحط له قيمة افتراضية في الكونستركتور.
+// ومتمسحش رقم حقل قديم. سيبه محجوز.
+
+@HiveType(typeId: 0)
 class MeterRecord {
+  @HiveField(0)
   final String id;
+  @HiveField(1)
   final double previousReading;
+  @HiveField(2)
   final double currentReading;
+  @HiveField(3)
   final double consumptionKwh;
+  @HiveField(4)
   final double costEgp;
+  @HiveField(5)
   final DateTime date;
+  @HiveField(6)
   final String? note;
 
   /// true لو القراءة دي بعد تصفير أو تغيير عداد (الاستهلاك محسوب من الصفر،
   /// و previousReading بيتخزن 0)
+  @HiveField(7)
   final bool isReset;
 
   MeterRecord({
@@ -51,11 +69,17 @@ class MeterRecord {
       MeterRecord.fromMap(json.decode(source));
 }
 
+@HiveType(typeId: 1)
 class ApplianceItem {
+  @HiveField(0)
   final String id;
+  @HiveField(1)
   final String name;
+  @HiveField(2)
   final double powerWatts;
+  @HiveField(3)
   final double voltage;
+  @HiveField(4)
   final double dailyHours;
 
   ApplianceItem({
@@ -92,23 +116,30 @@ class ApplianceItem {
 }
 
 /// إعدادات المستخدم (بتتخزن في users/{uid} تحت حقل settings)
+@HiveType(typeId: 2)
 class UserSettings {
   /// يوم بداية دورة الحساب (1 - 28)
+  @HiveField(0)
   final int billingCycleDay;
 
   /// قراءة العداد وقت بداية استخدام الأبليكيشن (اختيارية)
+  @HiveField(1)
   final double? startingReading;
 
   /// تنبيه قبل الانتقال للشريحة الأعلى
+  @HiveField(2)
   final bool alertTierEnabled;
 
   /// التنبيه يظهر لما يتبقى أقل من الرقم ده (ك.و.س) على الشريحة الجاية
+  @HiveField(3)
   final double alertTierThresholdKwh;
 
   /// تذكير بتسجيل القراءة
+  @HiveField(4)
   final bool reminderEnabled;
 
   /// خلّص شاشة الإعدادات الأولية ولا لأ
+  @HiveField(5)
   final bool onboardingDone;
 
   const UserSettings({
