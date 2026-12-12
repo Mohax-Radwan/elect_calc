@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../services/gemini_ocr_service.dart';
 
@@ -62,7 +65,26 @@ class _Msg {
       'مقدرناش نفتح الكاميرا أو المعرض. اتأكد إن التطبيق معاه الإذن المطلوب.';
 
   // الصوت
-  static const speechUnavailable = 'خدمة التعرف على الصوت غير متاحة حالياً';
+  static const listeningTitle = 'بسمعك...';
+  static const listeningHint = 'قول قراءة العداد';
+  static const stop = 'إيقاف';
+  static const localeFallback =
+      'اللغة العربية مش متاحة للتعرف على الصوت في جهازك، بنستخدم لغة الجهاز.';
+  static const voicePermission =
+      'محتاجين إذن الميكروفون عشان نسمعك. فعّله من إعدادات الجهاز > التطبيقات > الأذونات > الميكروفون، وبعدين جرّب تاني.';
+  static const voiceUnavailable =
+      'خدمة التعرف على الصوت مش متاحة على جهازك. اتأكد إن تطبيق Google (أو خدمات الكلام من Google) متثبّت ومحدّث، وإنك مش على محاكي من غير خدمة صوت.';
+  static const voiceNothingHeard =
+      'مسمعتش كلام واضح. قرّب من الميكروفون وجرّب تاني.';
+  static const voiceNetwork =
+      'التعرف على الصوت محتاج إنترنت. اتأكد من الاتصال وجرّب تاني.';
+  static const voiceLanguage =
+      'اللغة العربية مش متاحة للتعرف على الصوت. نزّلها من إعدادات الجهاز (Google > خدمات الكلام) وجرّب تاني.';
+  static const voiceBusy = 'الخدمة مشغولة دلوقتي. جرّب تاني بعد شوية.';
+  static const voiceUnknown = 'حصل خطأ في التعرف على الصوت. جرّب تاني.';
+
+  static String didntUnderstand(String heard) =>
+      'مفهمتش رقم من الكلام (سمعت: "$heard"). جرّب تقول الأرقام واحد واحد.';
 }
 
 /// زرار في نافذة الرسالة: [value] هي اللي بترجع لما اليوزر يضغط عليه
@@ -93,9 +115,6 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
   /// أصغر = أسرع. لو الأرقام الصغيرة مبقتش بتتقري زوّدهم (مثلاً 1280 و 80).
   static const int _ocrMaxSide = 1024;
   static const int _ocrJpegQuality = 70;
-
-  final SpeechToText _speech = SpeechToText();
-  bool _isListening = false;
 
   // ---------------------------------------------------------------
   // نافذة الرسائل (الدالة الوحيدة اللي بتعرض أخطاء الـ OCR والصوت)
@@ -138,47 +157,77 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
   }
 
   // ---------------------------------------------------------------
-  // الصوت
+  // الصوت: نافذة الاستماع (_VoiceListeningDialog) هي اللي بتدير الجلسة،
+  // وهنا بنستقبل النتيجة النهائية بس ونحطها في الحقل.
   // ---------------------------------------------------------------
   Future<void> _startVoiceInput() async {
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) setState(() => _isListening = false);
+    final outcome = await showDialog<_VoiceOutcome>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (_) => const _VoiceListeningDialog(),
+    );
+    if (outcome == null || !mounted) return; // اليوزر لغى
+
+    final error = outcome.error;
+    if (error != null) {
+      await _showVoiceError(error);
       return;
     }
 
-    bool available = await _speech.initialize(
-      onStatus: (status) {
-        if (status == 'done' || status == 'notListening') {
-          if (mounted) setState(() => _isListening = false);
-        }
-      },
-      onError: (_) {
-        if (mounted) setState(() => _isListening = false);
-      },
-    );
-
-    if (!available) {
-      await _showMessageDialog(
+    final heard = outcome.text ?? '';
+    final extracted = InputAssistUtils.extractNumericValue(heard);
+    if (extracted.isEmpty) {
+      final choice = await _showMessageDialog(
         title: _Msg.noticeTitle,
-        message: _Msg.speechUnavailable,
+        message: _Msg.didntUnderstand(heard),
+        actions: const [
+          _DialogAction(_Msg.ok, 'ok'),
+          _DialogAction(_Msg.retry, 'retry'),
+        ],
       );
+      if (choice == 'retry' && mounted) await _startVoiceInput();
       return;
     }
 
-    if (!mounted) return;
-    setState(() => _isListening = true);
-    await _speech.listen(
-      localeId: 'ar_EG',
-      onResult: (result) {
-        final extracted = InputAssistUtils.extractNumericValue(
-          result.recognizedWords,
-        );
-        if (extracted.isNotEmpty) {
-          widget.controller.text = extracted;
-        }
-      },
+    // النتيجة النهائية بس. اليوزر يقدر يعدّل الرقم بعدها
+    widget.controller.text = extracted;
+  }
+
+  Future<void> _showVoiceError(_VoiceError error) async {
+    String message;
+    var canRetry = true;
+    switch (error) {
+      case _VoiceError.permission:
+        message = _Msg.voicePermission;
+        canRetry = false;
+      case _VoiceError.unavailable:
+        message = _Msg.voiceUnavailable;
+        canRetry = false;
+      case _VoiceError.language:
+        message = _Msg.voiceLanguage;
+        canRetry = false;
+      case _VoiceError.nothingHeard:
+        message = _Msg.voiceNothingHeard;
+      case _VoiceError.network:
+        message = _Msg.voiceNetwork;
+      case _VoiceError.busy:
+        message = _Msg.voiceBusy;
+      case _VoiceError.unknown:
+        message = _Msg.voiceUnknown;
+    }
+
+    final choice = await _showMessageDialog(
+      title: _Msg.errorTitle,
+      message: message,
+      actions: canRetry
+          ? const [
+              _DialogAction(_Msg.ok, 'ok'),
+              _DialogAction(_Msg.retry, 'retry'),
+            ]
+          : const [],
     );
+    if (choice == 'retry' && mounted) await _startVoiceInput();
   }
 
   // ---------------------------------------------------------------
@@ -412,10 +461,7 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
       children: [
         IconButton(
           tooltip: 'إدخال بالصوت',
-          icon: Icon(
-            _isListening ? Icons.mic : Icons.mic_none,
-            color: _isListening ? Colors.red : Colors.teal,
-          ),
+          icon: const Icon(Icons.mic_none, color: Colors.teal),
           onPressed: _startVoiceInput,
         ),
         if (widget.enableOcr)
@@ -428,6 +474,286 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
             onPressed: _showImageSourceSheet,
           ),
       ],
+    );
+  }
+}
+
+// =====================================================================
+// الصوت: جلسة الاستماع
+// =====================================================================
+
+enum _VoiceError {
+  permission,
+  unavailable,
+  nothingHeard,
+  network,
+  language,
+  busy,
+  unknown,
+}
+
+/// نتيجة جلسة الصوت: إما نص مسموع أو سبب فشل
+class _VoiceOutcome {
+  final String? text;
+  final _VoiceError? error;
+
+  const _VoiceOutcome.text(this.text) : error = null;
+  const _VoiceOutcome.error(this.error) : text = null;
+}
+
+/// SpeechToText بيرجّع نفس الـ instance كل مرة (singleton) وبيفضل فاكر أول
+/// callbacks اتبعتوله. عشان كده بنبعتله callbacks ثابتة بتحوّل للنافذة الحالية.
+class _SpeechHub {
+  static final SpeechToText speech = SpeechToText();
+  static void Function(SpeechRecognitionError)? onError;
+  static void Function(String)? onStatus;
+
+  static Future<bool> ensureInitialized() => speech.initialize(
+    onError: (e) => onError?.call(e),
+    onStatus: (s) => onStatus?.call(s),
+    debugLogging: kDebugMode,
+  );
+}
+
+/// نافذة "بسمعك...": بتعرض النص المسموع لحظيًا، وبتتقفل لوحدها لما الكلام يخلص.
+class _VoiceListeningDialog extends StatefulWidget {
+  const _VoiceListeningDialog();
+
+  @override
+  State<_VoiceListeningDialog> createState() => _VoiceListeningDialogState();
+}
+
+class _VoiceListeningDialogState extends State<_VoiceListeningDialog> {
+  final SpeechToText _speech = _SpeechHub.speech;
+  String _words = '';
+  bool _localeFallback = false;
+  bool _finished = false;
+  bool _sawListening = false;
+  Timer? _finishTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _SpeechHub.onError = _onError;
+    _SpeechHub.onStatus = _onStatus;
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _finishTimer?.cancel();
+    if (_SpeechHub.onError == _onError) _SpeechHub.onError = null;
+    if (_SpeechHub.onStatus == _onStatus) _SpeechHub.onStatus = null;
+    _speech.cancel();
+    super.dispose();
+  }
+
+  static String _norm(String id) => id.replaceAll('-', '_').toLowerCase();
+
+  /// بنفضّل ar_EG، وبعدها أي ar_*، وبعدها لغة الجهاز
+  Future<String?> _pickLocale() async {
+    try {
+      final locales = await _speech.locales();
+      for (final l in locales) {
+        if (_norm(l.localeId) == 'ar_eg') return l.localeId;
+      }
+      for (final l in locales) {
+        if (_norm(l.localeId).startsWith('ar')) return l.localeId;
+      }
+      _localeFallback = true;
+      return (await _speech.systemLocale())?.localeId;
+    } catch (e) {
+      debugPrint('speech locales error: $e');
+      return null;
+    }
+  }
+
+  Future<void> _start() async {
+    var available = false;
+    try {
+      available = await _SpeechHub.ensureInitialized();
+    } catch (e) {
+      debugPrint('speech initialize error: $e');
+    }
+    if (!mounted || _finished) return;
+
+    if (!available) {
+      // السبب: إما الإذن اترفض، أو مفيش خدمة تعرف على الصوت على الجهاز
+      final hasPermission = await _speech.hasPermission;
+      debugPrint(
+        'speech unavailable. hasPermission=$hasPermission, '
+        'lastError=${_speech.lastError?.errorMsg}',
+      );
+      _finish(
+        _VoiceOutcome.error(
+          hasPermission ? _VoiceError.unavailable : _VoiceError.permission,
+        ),
+      );
+      return;
+    }
+
+    final locale = await _pickLocale();
+    if (!mounted || _finished) return;
+    setState(() {});
+
+    try {
+      await _speech.listen(
+        onResult: _onResult,
+        // الحدين دول أقصى حد، وممكن بعض الأجهزة تتجاهلهم
+        listenFor: const Duration(seconds: 20),
+        pauseFor: const Duration(seconds: 3),
+        localeId: locale,
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: true,
+        ),
+      );
+    } catch (e) {
+      debugPrint('speech listen error: $e');
+      _finish(const _VoiceOutcome.error(_VoiceError.unknown));
+    }
+  }
+
+  void _onResult(SpeechRecognitionResult result) {
+    if (!mounted || _finished) return;
+    setState(() => _words = result.recognizedWords);
+    if (result.finalResult) _finishWithWords();
+  }
+
+  void _onStatus(String status) {
+    debugPrint('speech status: $status');
+    if (status == 'listening') {
+      _sawListening = true;
+      _finishTimer?.cancel();
+      return;
+    }
+    // حالات done/notListening اللي قبل ما الاستماع يبدأ مبتتحسبش
+    if (!_sawListening) return;
+    if (status == 'done' || status == 'notListening') {
+      // بنستنى شوية عشان النتيجة النهائية ممكن توصل بعد الحالة
+      _scheduleFinish(const Duration(milliseconds: 700));
+    }
+  }
+
+  void _onError(SpeechRecognitionError error) {
+    debugPrint(
+      'speech error: ${error.errorMsg}, permanent: ${error.permanent}',
+    );
+    if (_finished) return;
+    final kind = _classify(error.errorMsg);
+    // لو لسه سامعين كلام قبل الخطأ (مثلاً timeout) نستخدمه
+    if (kind == _VoiceError.nothingHeard && _words.trim().isNotEmpty) {
+      _finishWithWords();
+      return;
+    }
+    _finish(_VoiceOutcome.error(kind));
+  }
+
+  _VoiceError _classify(String msg) {
+    final m = msg.toLowerCase();
+    if (m.contains('permission')) return _VoiceError.permission;
+    if (m.contains('no_match') || m.contains('speech_timeout')) {
+      return _VoiceError.nothingHeard;
+    }
+    if (m.contains('network') || m.contains('server_disconnected')) {
+      return _VoiceError.network;
+    }
+    if (m.contains('language')) return _VoiceError.language;
+    if (m.contains('too_many_requests') || m.contains('busy')) {
+      return _VoiceError.busy;
+    }
+    return _VoiceError.unknown;
+  }
+
+  void _scheduleFinish(Duration after) {
+    _finishTimer?.cancel();
+    _finishTimer = Timer(after, _finishWithWords);
+  }
+
+  void _finishWithWords() {
+    final text = _words.trim();
+    _finish(
+      text.isEmpty
+          ? const _VoiceOutcome.error(_VoiceError.nothingHeard)
+          : _VoiceOutcome.text(text),
+    );
+  }
+
+  void _finish(_VoiceOutcome outcome) {
+    if (_finished) return;
+    _finished = true;
+    _finishTimer?.cancel();
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(outcome);
+  }
+
+  /// زرار "إيقاف": بنوقف التسجيل ونستنى النتيجة النهائية لحظة قبل ما نقفل
+  Future<void> _onStopPressed() async {
+    await _speech.stop();
+    _scheduleFinish(const Duration(milliseconds: 1500));
+  }
+
+  void _onCancelPressed() {
+    if (_finished) return;
+    _finished = true;
+    _finishTimer?.cancel();
+    _speech.cancel();
+    Navigator.of(context, rootNavigator: true).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.mic, color: Colors.red),
+            SizedBox(width: 8),
+            Text(_Msg.listeningTitle),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(_Msg.listeningHint),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.grey.shade400),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                _words.isEmpty ? '...' : _words,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            if (_localeFallback) ...[
+              const SizedBox(height: 8),
+              const Text(
+                _Msg.localeFallback,
+                style: TextStyle(fontSize: 12, height: 1.4),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _onCancelPressed,
+            child: const Text(_Msg.cancel),
+          ),
+          FilledButton(
+            onPressed: _onStopPressed,
+            child: const Text(_Msg.stop),
+          ),
+        ],
+      ),
     );
   }
 }
