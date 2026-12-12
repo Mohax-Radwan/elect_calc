@@ -7,6 +7,7 @@ import 'cubit/electricity_cubit.dart';
 import 'screens/appliances_screen.dart';
 import 'screens/charts_and_budget_screen.dart';
 import 'screens/meter_calculator_screen.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
 
 void main() async {
@@ -91,10 +92,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ),
     );
   }
- 
- }
+}
 
-/// بيشوف المستخدم مسجّل دخول ولا لأ، ويفتح الشاشة المناسبة
+/// بيشوف المستخدم مسجّل دخول ولا لأ، ويفتح الشاشة المناسبة:
+/// مش مسجّل -> الدخول | مسجّل ولسه ماخلّصش الإعدادات الأولية -> Onboarding | غير كده -> الرئيسية
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -109,11 +110,26 @@ class AuthGate extends StatelessWidget {
           );
         }
         if (snapshot.hasData) {
-          return const MainNavigationScreen();
+          return BlocBuilder<ElectricityCubit, ElectricityState>(
+            buildWhen: (prev, curr) =>
+                prev.settingsLoaded != curr.settingsLoaded ||
+                prev.settings.onboardingDone != curr.settings.onboardingDone,
+            builder: (context, state) {
+              // لسه الإعدادات بتتحمّل من Firestore
+              if (!state.settingsLoaded) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (!state.settings.onboardingDone) {
+                return const OnboardingScreen();
+              }
+              return const MainNavigationScreen();
+            },
+          );
         }
         return const LoginScreen();
       },
     );
   }
 }
-

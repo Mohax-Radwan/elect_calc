@@ -56,7 +56,7 @@
 - ضيف `updateSettings(UserSettings s)`.
 - `_emptyState()` يبقى فيه `UserSettings` افتراضي.
 
-### [ ] الخطوة 3: شاشة الإعدادات الأولية (Onboarding)
+### [x] الخطوة 3: شاشة الإعدادات الأولية (Onboarding)
 **الملفات:** ملف جديد `screens/onboarding_screen.dart` + `main.dart`
 - شاشة واحدة بسيطة فيها: يوم بداية الدورة (Dropdown 1-28)، قراءة البداية الحالية (اختياري، مع زراير الصوت والـ OCR الموجودين `SmartInputSuffixButtons`)، سويتش "نبهني قبل الشريحة الأعلى"، سويتش "ذكّرني بتسجيل القراءة"، وزر "ابدأ".
 - في `AuthGate`: لو المستخدم داخل وـ `settings.onboardingDone == false` افتح الـ Onboarding بدل `MainNavigationScreen` (استنى لحد ما `state.settingsLoaded == true` عشان متظهرش الشاشة غلط، الحقل ده اتضاف في الخطوة 2).
@@ -154,3 +154,4 @@
 - الخطوة 0: المفتاح اتنقل لـ `core/constants/api_keys.dart` (في .gitignore) مع `api_keys.example.dart`، واسم الموديل `gemini-3.5-flash` متأكد إنه صالح. المستخدم لسه لازم يعمل Revoke للمفتاح القديم ويراجع Firestore Rules.
 - الخطوة 1: في `models/app_models.dart` اتضاف كلاس `UserSettings` (billingCycleDay, startingReading, alertTierEnabled, alertTierThresholdKwh, reminderEnabled, onboardingDone) مع `copyWith(clearStartingReading)` و`toMap`/`fromMap(Map?)` بقيم افتراضية. واتضاف `ElectricityTariffCalculator.tierLimits` و`nextTierLimit(kwh)` (بترجع null بعد 1000). الحساب نفسه ماتغيّرش.
 - الخطوة 2: في `cubit/electricity_cubit.dart` اتضاف `settings` و`settingsLoaded` في `ElectricityState` (و`copyWith`)، ومستند المستخدم بيتسمع له مرة واحدة للميزانية والإعدادات، وفيه `updateSettings(UserSettings)` بتكتب في `users/{uid}.settings`. المستخدمين القدام (من غير settings) هيطلعلهم `onboardingDone=false`.
+- الخطوة 3: ملف جديد `screens/onboarding_screen.dart` (`OnboardingScreen({isEditing = false})`: يوم الدورة Dropdown 1-28، قراءة البداية مع الصوت/OCR، سويتشين، زر ابدأ/حفظ). و`main.dart`: `AuthGate` بقى بيستنى `settingsLoaded` وبيفتح الـ Onboarding لو `onboardingDone == false`. في الخطوة 14 استخدم `OnboardingScreen(isEditing: true)`.
