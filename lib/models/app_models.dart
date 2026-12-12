@@ -80,6 +80,85 @@ class ApplianceItem {
       ApplianceItem.fromMap(json.decode(source));
 }
 
+/// إعدادات المستخدم (بتتخزن في users/{uid} تحت حقل settings)
+class UserSettings {
+  /// يوم بداية دورة الحساب (1 - 28)
+  final int billingCycleDay;
+
+  /// قراءة العداد وقت بداية استخدام الأبليكيشن (اختيارية)
+  final double? startingReading;
+
+  /// تنبيه قبل الانتقال للشريحة الأعلى
+  final bool alertTierEnabled;
+
+  /// التنبيه يظهر لما يتبقى أقل من الرقم ده (ك.و.س) على الشريحة الجاية
+  final double alertTierThresholdKwh;
+
+  /// تذكير بتسجيل القراءة
+  final bool reminderEnabled;
+
+  /// خلّص شاشة الإعدادات الأولية ولا لأ
+  final bool onboardingDone;
+
+  const UserSettings({
+    this.billingCycleDay = 1,
+    this.startingReading,
+    this.alertTierEnabled = true,
+    this.alertTierThresholdKwh = 20,
+    this.reminderEnabled = false,
+    this.onboardingDone = false,
+  });
+
+  UserSettings copyWith({
+    int? billingCycleDay,
+    double? startingReading,
+    bool clearStartingReading = false,
+    bool? alertTierEnabled,
+    double? alertTierThresholdKwh,
+    bool? reminderEnabled,
+    bool? onboardingDone,
+  }) {
+    return UserSettings(
+      billingCycleDay: billingCycleDay ?? this.billingCycleDay,
+      startingReading: clearStartingReading
+          ? null
+          : (startingReading ?? this.startingReading),
+      alertTierEnabled: alertTierEnabled ?? this.alertTierEnabled,
+      alertTierThresholdKwh:
+          alertTierThresholdKwh ?? this.alertTierThresholdKwh,
+      reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+      onboardingDone: onboardingDone ?? this.onboardingDone,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+    'billingCycleDay': billingCycleDay,
+    // بنكتبها حتى لو null عشان لو اتمسحت تتمسح من Firestore كمان
+    'startingReading': startingReading,
+    'alertTierEnabled': alertTierEnabled,
+    'alertTierThresholdKwh': alertTierThresholdKwh,
+    'reminderEnabled': reminderEnabled,
+    'onboardingDone': onboardingDone,
+  };
+
+  /// بتقبل null أو map ناقص، وبترجع قيم افتراضية آمنة
+  factory UserSettings.fromMap(Map<String, dynamic>? map) {
+    if (map == null) return const UserSettings();
+    return UserSettings(
+      billingCycleDay: ((map['billingCycleDay'] as num?)?.toInt() ?? 1).clamp(
+        1,
+        28,
+      ),
+      startingReading: (map['startingReading'] as num?)?.toDouble(),
+      alertTierEnabled: map['alertTierEnabled'] as bool? ?? true,
+      alertTierThresholdKwh:
+          (map['alertTierThresholdKwh'] as num?)?.toDouble() ?? 20,
+      reminderEnabled: map['reminderEnabled'] as bool? ?? false,
+      onboardingDone: map['onboardingDone'] as bool? ?? false,
+    );
+  }
+}
+
 class TariffBreakdown {
   final double totalCostEgp;
   final String tierName;
@@ -97,6 +176,18 @@ class TariffBreakdown {
 }
 
 class ElectricityTariffCalculator {
+  /// الحدود القصوى للشرائح من الأولى للسادسة (السابعة مفتوحة)
+  static const List<double> tierLimits = [50, 100, 200, 350, 650, 1000];
+
+  /// بترجع الحد الأقصى للشريحة اللي واقف فيها [kwh] (يعني بداية الشريحة الجاية)،
+  /// أو null لو في الشريحة السابعة الأخيرة.
+  static double? nextTierLimit(double kwh) {
+    for (final limit in tierLimits) {
+      if (kwh <= limit) return limit;
+    }
+    return null;
+  }
+
   /// حساب التكلفة مع إرجاع اسم الشريحة وتفاصيل الحساب لكل شريحة
   static TariffBreakdown calculateDetailedBreakdown(double kwh) {
     if (kwh <= 0) {
