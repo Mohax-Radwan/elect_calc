@@ -5,6 +5,7 @@ import '../core/period_calculator.dart';
 import '../cubit/electricity_cubit.dart';
 import '../models/app_models.dart';
 import '../widgets/spike_banner.dart';
+import '../widgets/tier_alert_banner.dart';
 
 /// الشاشة الرئيسية: صورة سريعة عن الدورة الحالية في ثانيتين
 class HomeScreen extends StatelessWidget {
@@ -26,6 +27,10 @@ class HomeScreen extends StatelessWidget {
         builder: (context, state) {
           final summary = state.periodSummary;
           final spike = PeriodCalculator.detectLatestSpike(state.records);
+          final tierAlert = PeriodCalculator.tierAlert(
+            summary: summary,
+            settings: state.settings,
+          );
           final kwh = summary.consumptionKwh;
           final breakdown = state.periodBreakdown;
           final df = DateFormat('d/M');
@@ -64,6 +69,12 @@ class HomeScreen extends StatelessWidget {
               // تنبيه القفزة لآخر قراءة (الخطوة 12)
               if (spike != null) ...[
                 SpikeBanner(spike: spike),
+                const SizedBox(height: 12),
+              ],
+
+              // تنبيه قرب الشريحة الأعلى (الخطوة 13)
+              if (tierAlert != null) ...[
+                TierAlertBanner(alert: tierAlert),
                 const SizedBox(height: 12),
               ],
 
@@ -222,7 +233,9 @@ class _TierCard extends StatelessWidget {
 
     String message;
     if (remaining == null) {
-      message = kwh > 0 ? 'أنت في أعلى شريحة.' : 'لسه مفيش استهلاك مسجّل.';
+      message = kwh > 0
+          ? 'أنت في أعلى شريحة.'
+          : 'لسه مفيش استهلاك مسجّل.';
     } else if (remaining > 0) {
       message =
           'متبقي $remaining ك.و.س قبل الانتقال إلى ${breakdown.nextTierName}.';

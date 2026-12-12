@@ -17,6 +17,33 @@ Future<void> showAddReadingSheet(BuildContext context) async {
   );
   if (saved == null || !context.mounted) return;
   await _showResultDialog(context, saved);
+  if (!context.mounted) return;
+  _showTierAlertSnack(context, saved);
+}
+
+/// SnackBar تنبيه الشريحة بعد حفظ القراءة (لو `alertTierEnabled` والشرط اتحقق)
+void _showTierAlertSnack(BuildContext context, MeterRecord rec) {
+  final state = context.read<ElectricityCubit>().state;
+  final others = state.records.where((r) => r.id != rec.id).toList();
+  final summary = PeriodCalculator.summarize(
+    records: [...others, rec],
+    settings: state.settings,
+    now: DateTime.now(),
+  );
+  final alert = PeriodCalculator.tierAlert(
+    summary: summary,
+    settings: state.settings,
+  );
+  if (alert == null) return;
+
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(alert.message),
+        duration: const Duration(seconds: 6),
+      ),
+    );
 }
 
 class _AddReadingSheet extends StatefulWidget {
@@ -174,7 +201,9 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
             OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(Icons.calendar_today),
-              label: Text('التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}'),
+              label: Text(
+                'التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}',
+              ),
             ),
             const SizedBox(height: 12),
             TextField(

@@ -138,11 +138,9 @@ class UsageSegment {
 
   /// عدد الأيام في المدة (بيشمل اليوم الأول والأخير)
   int get days =>
-      DateTime.utc(
-        to.year,
-        to.month,
-        to.day,
-      ).difference(DateTime.utc(from.year, from.month, from.day)).inDays +
+      DateTime.utc(to.year, to.month, to.day)
+          .difference(DateTime.utc(from.year, from.month, from.day))
+          .inDays +
       1;
 
   /// متوسط الاستهلاك اليومي في المدة دي
@@ -162,6 +160,42 @@ class DailyDistribution {
   static const empty = DailyDistribution(days: []);
 
   bool get isEmpty => days.isEmpty;
+}
+
+/// تنبيه قرب الانتقال لشريحة أعلى
+class TierAlert {
+  /// حد الشريحة الحالية (بعده بتبدأ الشريحة الأغلى)
+  final double limitKwh;
+
+  /// المتبقي من استهلاك الدورة لحد الحد ده (0 لو واقف عليه)
+  final double remainingKwh;
+
+  /// true لو التنبيه بسبب إن التوقع هيعدّي الحد (مش لأن المتبقي قليل دلوقتي)
+  final bool isProjected;
+
+  /// توقع استهلاك آخر الدورة
+  final double projectedKwh;
+
+  const TierAlert({
+    required this.limitKwh,
+    required this.remainingKwh,
+    required this.isProjected,
+    required this.projectedKwh,
+  });
+
+  String get message {
+    if (isProjected) {
+      return 'بالمعدل ده هتعدّي حد الشريحة (${limitKwh.toStringAsFixed(0)} ك.و.س) '
+          'قبل آخر الدورة (التوقع ${projectedKwh.toStringAsFixed(1)} ك.و.س)، '
+          'خفف الأحمال لو تقدر';
+    }
+    if (remainingKwh <= 0) {
+      return 'أنت على الحد الأقصى للشريحة، وأي زيادة هتنقلك لشريحة أعلى، '
+          'خفف الأحمال لو تقدر';
+    }
+    return 'فاضلك ${remainingKwh.toStringAsFixed(1)} ك.و.س وتدخل شريحة أعلى، '
+        'خفف الأحمال لو تقدر';
+  }
 }
 
 /// قفزة في الاستهلاك: متوسط يومي أعلى بكتير من المعتاد
@@ -203,11 +237,10 @@ class PeriodCalculator {
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
   /// عدد الأيام بين تاريخين (بالتاريخ بس، من غير تأثير التوقيت الصيفي)
-  static int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
-    b.year,
-    b.month,
-    b.day,
-  ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+  static int _daysBetween(DateTime a, DateTime b) =>
+      DateTime.utc(b.year, b.month, b.day)
+          .difference(DateTime.utc(a.year, a.month, a.day))
+          .inDays;
 
   /// بداية الدورة اللي [today] واقع فيها
   static DateTime periodStartFor(DateTime today, int cycleDay) {
@@ -252,9 +285,7 @@ class PeriodCalculator {
         start: start,
         nextStart: next,
         totalDays: totalDays,
-        daysPassed: (_daysBetween(start, today) + 1)
-            .clamp(1, totalDays)
-            .toInt(),
+        daysPassed: (_daysBetween(start, today) + 1).clamp(1, totalDays).toInt(),
         consumptionKwh: 0.0,
         hasReadings: false,
       );
@@ -268,9 +299,7 @@ class PeriodCalculator {
       start: start,
       nextStart: next,
       totalDays: totalDays,
-      daysPassed: (_daysBetween(start, lastDate) + 1)
-          .clamp(1, totalDays)
-          .toInt(),
+      daysPassed: (_daysBetween(start, lastDate) + 1).clamp(1, totalDays).toInt(),
       consumptionKwh: kwh > 0 ? kwh : 0.0,
       hasReadings: true,
       lastReadingDate: lastDate,
@@ -463,5 +492,49 @@ class PeriodCalculator {
     if (records.isEmpty) return null;
     final latest = records.reduce((a, b) => a.date.isAfter(b.date) ? a : b);
     return detectSpike(records: records, recordId: latest.id);
+  }
+
+  /// بتشوف لو لازم ننبّه المستخدم إنه قرّب من الشريحة الأعلى.
+  ///
+  /// التنبيه بيظهر لو:
+  /// 1) `alertTierEnabled` شغّال، وفي استهلاك مسجّل في الدورة، و
+  /// 2) المتبقي لحد الشريحة الجاية <= `alertTierThresholdKwh`، أو
+  /// 3) التوقع لآخر الدورة هيعدّي حد الشريحة (بعد [minDaysForReliableProjection]
+  ///    يوم من الدورة بس، عشان التوقع في أول الأيام مش دقيق).
+  ///
+  /// في الشريحة الأخيرة (مفيش شريحة بعدها) بترجّع null.
+  static TierAlert? tierAlert({
+    required PeriodSummary summary,
+    required UserSettings settings,
+  }) {
+    if (!settings.alertTierEnabled || !summary.hasReadings) return null;
+
+    final kwh = summary.consumptionKwh;
+    if (kwh <= 0) return null;
+
+    final limit = ElectricityTariffCalculator.nextTierLimit(kwh);
+    if (limit == null) return null;
+
+    final remaining = (limit - kwh).clamp(0.0, limit).toDouble();
+    final projected = summary.projectedKwh;
+
+    if (remaining <= settings.alertTierThresholdKwh) {
+      return TierAlert(
+        limitKwh: limit,
+        remainingKwh: remaining,
+        isProjected: false,
+        projectedKwh: projected,
+      );
+    }
+    if (summary.daysPassed >= minDaysForReliableProjection &&
+        projected > limit) {
+      return TierAlert(
+        limitKwh: limit,
+        remainingKwh: remaining,
+        isProjected: true,
+        projectedKwh: projected,
+      );
+    }
+    return null;
   }
 }
