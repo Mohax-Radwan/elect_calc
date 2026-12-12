@@ -2,8 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import '../core/period_calculator.dart';
 import '../cubit/electricity_cubit.dart';
 import '../models/app_models.dart';
+
+/// أقصى عدد دورات بنعرضها في الـ Bar Chart (الأحدث)
+const int _maxPeriodsInChart = 6;
 
 class ChartsAndBudgetScreen extends StatelessWidget {
   const ChartsAndBudgetScreen({super.key});
@@ -48,7 +52,7 @@ class ChartsAndBudgetScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('الميزانية والرسوم البيانية')),
+      appBar: AppBar(title: const Text('الميزانية والتحليلات')),
       body: BlocBuilder<ElectricityCubit, ElectricityState>(
         builder: (context, state) {
           final budget = state.monthlyBudget;
@@ -59,6 +63,20 @@ class ChartsAndBudgetScreen extends StatelessWidget {
           final allowedKwh = ElectricityTariffCalculator.maxKwhForBudget(
             budget,
           );
+
+          // ---- بيانات الدورات (الخطوة 9) ----
+          final history = PeriodCalculator.history(
+            records: state.records,
+            settings: state.settings,
+            now: DateTime.now(),
+          );
+          final comparison = PeriodCalculator.compareWithPrevious(
+            history: history,
+            summary: state.periodSummary,
+          );
+          final shownPeriods = history.length > _maxPeriodsInChart
+              ? history.sublist(history.length - _maxPeriodsInChart)
+              : history;
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -130,11 +148,15 @@ class ChartsAndBudgetScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+
+              // مقارنة الدورة الحالية بالسابقة (الخطوة 9)
+              _ComparisonCard(comparison: comparison),
               const SizedBox(height: 20),
 
               // الرسم الدائري Pie Chart (الميزة 4)
               const Text(
-                'توزيع الميزانية (Pie Chart)',
+                'توزيع الميزانية',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
@@ -179,9 +201,9 @@ class ChartsAndBudgetScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
 
-              // الرسم بالأعمدة Bar Chart (الميزة 4)
+              // الرسم بالأعمدة: استهلاك كل دورة (الخطوة 9)
               const Text(
-                'مقارنة الاستهلاك بالكيلووات (Bar Chart)',
+                'استهلاك كل دورة (ك.و.س)',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
@@ -195,71 +217,211 @@ class ChartsAndBudgetScreen extends StatelessWidget {
                             child: Text('أضف قراءات عداد لعرض الرسم البياني'),
                           ),
                         )
-                      : SizedBox(
-                          height: 230,
-                          child: BarChart(
-                            BarChartData(
-                              alignment: BarChartAlignment.spaceAround,
-                              borderData: FlBorderData(show: false),
-                              titlesData: FlTitlesData(
-                                topTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                                rightTitles: const AxisTitles(
-                                  sideTitles: SideTitles(showTitles: false),
-                                ),
-                                bottomTitles: AxisTitles(
-                                  sideTitles: SideTitles(
-                                    showTitles: true,
-                                    getTitlesWidget: (value, meta) {
-                                      final idx = value.toInt();
-                                      final list = state.records.reversed
-                                          .toList();
-                                      if (idx < 0 || idx >= list.length) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Padding(
-                                        padding: const EdgeInsets.only(top: 6),
-                                        child: Text(
-                                          DateFormat(
-                                            'MM/dd',
-                                          ).format(list[idx].date),
-                                          style: const TextStyle(fontSize: 11),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                              barGroups: state.records.reversed
-                                  .toList()
-                                  .asMap()
-                                  .entries
-                                  .map(
-                                    (entry) => BarChartGroupData(
-                                      x: entry.key,
-                                      barRods: [
-                                        BarChartRodData(
-                                          toY: entry.value.consumptionKwh,
-                                          color: Colors.teal,
-                                          width: 18,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                  .toList(),
-                            ),
-                          ),
-                        ),
+                      : _PeriodsBarChart(periods: shownPeriods),
                 ),
               ),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// كارت "الدورة دي مقابل اللي فاتت"
+class _ComparisonCard extends StatelessWidget {
+  final PeriodComparison? comparison;
+
+  const _ComparisonCard({required this.comparison});
+
+  @override
+  Widget build(BuildContext context) {
+    final df = DateFormat('d/M');
+    final c = comparison;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.compare_arrows, color: Colors.teal),
+                SizedBox(width: 8),
+                Text(
+                  'الدورة دي مقابل اللي فاتت',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (c == null)
+              const Text(
+                'محتاجين قراءات في الدورة الحالية وفي الدورة اللي قبلها '
+                'عشان نقارن بينهم.',
+                style: TextStyle(color: Colors.black54, height: 1.5),
+              )
+            else
+              ..._buildContent(c, df),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildContent(PeriodComparison c, DateFormat df) {
+    final diffKwh = c.diffKwh;
+    final diffCost = c.diffCostEgp;
+    final pct = c.diffPercent;
+
+    // فرق صغير جدًا بنعتبره ثابت
+    final isFlat = diffKwh.abs() < 0.05;
+    final isUp = diffKwh > 0;
+
+    final Color color = isFlat
+        ? Colors.grey
+        : (isUp ? Colors.red : Colors.green.shade700);
+    final IconData icon = isFlat
+        ? Icons.remove
+        : (isUp ? Icons.arrow_upward : Icons.arrow_downward);
+
+    final String headline;
+    if (isFlat) {
+      headline = 'تقريبًا نفس استهلاك الدورة اللي فاتت';
+    } else {
+      final word = isUp ? 'زيادة' : 'نقص';
+      headline =
+          '$word ${diffKwh.abs().toStringAsFixed(1)} ك.و.س '
+          '(${diffCost.abs().toStringAsFixed(1)} ج.م)'
+          '${pct != null ? ' • ${pct.abs().toStringAsFixed(0)}%' : ''}';
+    }
+
+    return [
+      Row(
+        children: [
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: color.withValues(alpha: 0.12),
+            child: Icon(icon, color: color),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              headline,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: color,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Text(
+        'الدورة اللي فاتت (${df.format(c.previous.start)} - ${df.format(c.previous.end)}): '
+        '${c.previous.consumptionKwh.toStringAsFixed(1)} ك.و.س • '
+        '${c.previous.costEgp.toStringAsFixed(1)} ج.م',
+        style: const TextStyle(height: 1.5),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'توقع الدورة دي لآخرها: '
+        '${c.projectedKwh.toStringAsFixed(1)} ك.و.س • '
+        '${c.projectedCostEgp.toStringAsFixed(1)} ج.م',
+        style: const TextStyle(height: 1.5),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'لحد دلوقتي: ${c.currentKwhSoFar.toStringAsFixed(1)} ك.و.س',
+        style: const TextStyle(color: Colors.black54, height: 1.5),
+      ),
+      if (c.isEarlyEstimate) ...[
+        const SizedBox(height: 8),
+        Text(
+          'التوقع لسه تقريبي لأن الدورة في أولها (${c.daysPassed} يوم بس)، '
+          'وبيبقى أدق كل ما الأيام تعدي.',
+          style: TextStyle(color: Colors.orange.shade800, fontSize: 12.5),
+        ),
+      ],
+    ];
+  }
+}
+
+/// Bar Chart: عمود لكل دورة (الدورة الحالية بلون مختلف)
+class _PeriodsBarChart extends StatelessWidget {
+  final List<PeriodTotal> periods;
+
+  const _PeriodsBarChart({required this.periods});
+
+  @override
+  Widget build(BuildContext context) {
+    final df = DateFormat('d/M');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 230,
+          child: BarChart(
+            BarChartData(
+              alignment: BarChartAlignment.spaceAround,
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    getTitlesWidget: (value, meta) {
+                      final idx = value.toInt();
+                      if (value != idx.toDouble() ||
+                          idx < 0 ||
+                          idx >= periods.length) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          df.format(periods[idx].start),
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              barGroups: [
+                for (var i = 0; i < periods.length; i++)
+                  BarChartGroupData(
+                    x: i,
+                    barRods: [
+                      BarChartRodData(
+                        toY: periods[i].consumptionKwh,
+                        color: periods[i].isCurrent
+                            ? Colors.orange
+                            : Colors.teal,
+                        width: 18,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'تحت كل عمود: أول يوم في الدورة. البرتقالي = الدورة الحالية (لحد دلوقتي).',
+          style: TextStyle(color: Colors.black54, fontSize: 12.5, height: 1.4),
+        ),
+      ],
     );
   }
 }
