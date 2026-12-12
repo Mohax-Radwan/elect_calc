@@ -65,7 +65,14 @@ class ElectricityCalculatorApp extends StatelessWidget {
           builder: (context, child) {
             return Directionality(
               textDirection: TextDirection.rtl,
-              child: child!,
+              // الضغط على أي مكان فاضي برّه الـ TextField بيشيل التركيز
+              // (والكيبورد يتقفل). الـ child هو الـ Navigator فبيغطي
+              // الـ Dialogs والـ Bottom Sheets كمان.
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                child: child!,
+              ),
             );
           },
           home: const AuthGate(),
