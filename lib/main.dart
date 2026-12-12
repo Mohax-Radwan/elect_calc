@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'screens/auth_screens.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'cubit/electricity_cubit.dart';
@@ -10,12 +11,19 @@ import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/readings_history_screen.dart';
+import 'services/local_prefs.dart';
 import 'services/notification_service.dart';
 import 'widgets/add_reading_sheet.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  try {
+    await Hive.initFlutter();
+    await LocalPrefs.instance.init();
+  } catch (_) {
+    // لو التخزين المحلي فشل التطبيق يكمّل بالإعدادات الافتراضية
+  }
   try {
     await NotificationService.instance.init();
   } catch (_) {
