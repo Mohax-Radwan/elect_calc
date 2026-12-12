@@ -78,7 +78,7 @@
 - لو مفيش قراءات اعرض رسالة بسيطة تشجعه يضيف أول قراءة.
 - خلي الـ Home أول تاب في `NavigationBar`: الرئيسية، القراءات، التحليلات، الأجهزة، حسابي (التاب "القراءات" هيبقى شاشة `MeterCalculatorScreen` مؤقتًا لحد الخطوة 8).
 
-### [ ] الخطوة 6: إضافة قراءة بالقراءة الحالية بس
+### [x] الخطوة 6: إضافة قراءة بالقراءة الحالية بس
 **الملفات:** ملف جديد `widgets/add_reading_sheet.dart` + `cubit/electricity_cubit.dart` + `models/app_models.dart`
 - Bottom sheet فيه: القراءة الحالية (مع الصوت والـ OCR)، التاريخ (الافتراضي النهارده)، ملاحظة اختيارية.
 - القراءة السابقة بتتجاب أوتوماتيك: آخر قراءة مسجلة أو `startingReading`. لو مفيش خالص، أول قراءة بتتسجل كقراءة بداية من غير استهلاك.
@@ -96,7 +96,7 @@
 
 ### [ ] الخطوة 8: شاشة سجل القراءات + تعديل وحذف
 **الملفات:** ملف جديد `screens/readings_history_screen.dart` + `cubit/electricity_cubit.dart`
-- انقل قايمة "سجل القراءات السابقة" من `meter_calculator_screen` لشاشة جديدة، وبعدين امسح `meter_calculator_screen.dart` وشيل الاستيراد من `main.dart`. التاب التاني يفتح السجل.
+- انقل قايمة "سجل القراءات السابقة" من `meter_calculator_screen` لشاشة جديدة، وبعدين امسح `meter_calculator_screen.dart` وشيل الاستيراد من `main.dart`، وامسح دالة `addMeterRecord(prev, curr)` القديمة من الـ Cubit (الخطوة 6 سابتها عشان الشاشة القديمة تفضل تشتغل). التاب التاني يفتح السجل.
 - كل عنصر فيه: الاستهلاك، التكلفة، الشريحة، التاريخ، الملاحظة.
 - ضيف تعديل (القراءة، التاريخ، الملاحظة) وحذف.
 - بعد أي تعديل أو حذف أعد حساب `previousReading` و `consumptionKwh` و `costEgp` للقراءة المتأثرة والقراءة اللي بعدها مباشرة (في Batch واحد على Firestore).
@@ -157,3 +157,4 @@
 - الخطوة 3: ملف جديد `screens/onboarding_screen.dart` (`OnboardingScreen({isEditing = false})`: يوم الدورة Dropdown 1-28، قراءة البداية مع الصوت/OCR، سويتشين، زر ابدأ/حفظ). و`main.dart`: `AuthGate` بقى بيستنى `settingsLoaded` وبيفتح الـ Onboarding لو `onboardingDone == false`. في الخطوة 14 استخدم `OnboardingScreen(isEditing: true)`.
 - الخطوة 4: ملف جديد `core/period_calculator.dart` (`PeriodCalculator.summarize` و`PeriodSummary`). في `ElectricityState` اتشالوا `latestMonthCost/latestMonthKwh` واتضافوا `periodSummary, periodKwh, periodCost, periodBreakdown, dailyAverageKwh, projectedKwh, projectedCost`. `charts_and_budget_screen.dart` بقى بيستخدم `periodCost`. الأيام بتتحسب لحد تاريخ آخر قراءة، ولسه `isReset` متعالجش (الخطوة 7).
 - الخطوة 5: ملف جديد `screens/home_screen.dart` (`HomeScreen(onAddReading)`: فترة الدورة، الاستهلاك والتكلفة، كارت الشريحة مع شريط تقدم، المتوسط والتوقع، حالة فاضية، وFAB إضافة قراءة). `main.dart`: 5 تابات (الرئيسية، القراءات=MeterCalculatorScreen مؤقتاً، التحليلات، الأجهزة، حسابي) وزر الإضافة بيفتح تاب القراءات (index 1) لحد الخطوة 6.
+- الخطوة 6: ملف جديد `widgets/add_reading_sheet.dart` (`showAddReadingSheet(context)`: القراءة الحالية بالصوت/OCR، التاريخ، ملاحظة، والسابقة أوتوماتيك، وبعد الحفظ Dialog فيه النتيجة). `MeterRecord` فيه `note` اختياري. الـ Cubit: `addReading({current, date, note})` الجديدة + getters `lastRecord` و`lastReading` في الـ State. القراءة الأقل من السابقة لسه بتتمنع برسالة (الخطوة 7). زر الرئيسية بقى بيفتح الـ sheet. `addMeterRecord` القديمة لسه موجودة للشاشة القديمة وهتتمسح في الخطوة 8.

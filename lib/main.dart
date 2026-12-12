@@ -10,6 +10,7 @@ import 'screens/home_screen.dart';
 import 'screens/meter_calculator_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
+import 'widgets/add_reading_sheet.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,8 +57,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     final screens = <Widget>[
-      // مؤقتاً زر "إضافة قراءة" بيفتح تاب القراءات (هيتبدل بـ bottom sheet في الخطوة 6)
-      HomeScreen(onAddReading: () => setState(() => _selectedIndex = 1)),
+      HomeScreen(onAddReading: () => showAddReadingSheet(context)),
       const MeterCalculatorScreen(),
       const ChartsAndBudgetScreen(),
       const AppliancesScreen(),

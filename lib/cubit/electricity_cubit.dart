@@ -23,6 +23,12 @@ class ElectricityState {
     this.settingsLoaded = false,
   });
 
+  /// أحدث قراءة مسجّلة (القراءات مترتبة من الأحدث للأقدم)
+  MeterRecord? get lastRecord => records.isEmpty ? null : records.first;
+
+  /// آخر قراءة عداد معروفة: آخر قراءة مسجّلة، أو قراءة البداية من الإعدادات
+  double? get lastReading => lastRecord?.currentReading ?? settings.startingReading;
+
   // ---------------- حسابات الدورة الحالية ----------------
   PeriodSummary get periodSummary => PeriodCalculator.summarize(
     records: records,
@@ -264,6 +270,51 @@ class ElectricityCubit extends Cubit<ElectricityState> {
       date: DateTime.now(),
     );
     await _recordsCol.doc(newRecord.id).set(newRecord.toMap());
+  }
+
+  /// بتضيف قراءة بالقراءة الحالية بس، والسابقة بتتجاب أوتوماتيك
+  /// (آخر قراءة مسجّلة أو قراءة البداية). لو دي أول قراءة خالص بتتسجل كنقطة بداية.
+  /// بترجّع القراءة اللي اتسجلت، أو null لو مفيش مستخدم أو القراءة أقل من السابقة.
+  Future<MeterRecord?> addReading({
+    required double current,
+    DateTime? date,
+    String? note,
+  }) async {
+    if (_uid == null) return null;
+    final prev = state.lastReading ?? current;
+    if (current < prev) return null;
+
+    final now = DateTime.now();
+    var when = date == null
+        ? now
+        : DateTime(date.year, date.month, date.day, now.hour, now.minute, now.second);
+    // لو في نفس يوم آخر قراءة، نضمن إن الترتيب يفضل صح
+    final last = state.lastRecord;
+    if (last != null && !when.isAfter(last.date)) {
+      when = last.date.add(const Duration(seconds: 1));
+    }
+
+    final kwh = current - prev;
+    final record = MeterRecord(
+      id: now.millisecondsSinceEpoch.toString(),
+      previousReading: prev,
+      currentReading: current,
+      consumptionKwh: kwh,
+      costEgp: ElectricityTariffCalculator.calculateCostEgp(kwh),
+      date: when,
+      note: note,
+    );
+
+    try {
+      // لو مفيش نت الكتابة بتتحفظ محلياً وبتتبعت بعدين، فمش هنستنى كتير
+      await _recordsCol
+          .doc(record.id)
+          .set(record.toMap())
+          .timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      // اتحفظت محلياً
+    }
+    return record;
   }
 
   Future<void> deleteRecord(String id) async {

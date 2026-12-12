@@ -7,6 +7,7 @@ class MeterRecord {
   final double consumptionKwh;
   final double costEgp;
   final DateTime date;
+  final String? note;
 
   MeterRecord({
     required this.id,
@@ -15,6 +16,7 @@ class MeterRecord {
     required this.consumptionKwh,
     required this.costEgp,
     required this.date,
+    this.note,
   });
 
   Map<String, dynamic> toMap() => {
@@ -24,6 +26,7 @@ class MeterRecord {
     'consumptionKwh': consumptionKwh,
     'costEgp': costEgp,
     'date': date.toIso8601String(),
+    if (note != null) 'note': note,
   };
 
   factory MeterRecord.fromMap(Map<String, dynamic> map) => MeterRecord(
@@ -33,6 +36,7 @@ class MeterRecord {
     consumptionKwh: (map['consumptionKwh'] as num).toDouble(),
     costEgp: (map['costEgp'] as num).toDouble(),
     date: DateTime.parse(map['date']),
+    note: map['note'] as String?,
   );
 
   String toJson() => json.encode(toMap());
