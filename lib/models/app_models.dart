@@ -241,7 +241,7 @@ class ElectricityTariffCalculator {
       final total = part1 + 6.0;
       return TariffBreakdown(
         totalCostEgp: double.parse(total.toStringAsFixed(2)),
-        tierName: 'الشريحة الثالثة (0 - 200 ك.و.س)',
+        tierName: 'الشريحة الثالثة (101 - 200 ك.و.س)',
         remainingToNextTier: double.parse((200 - kwh).toStringAsFixed(1)),
         nextTierName: 'الشريحة الرابعة',
         details: [

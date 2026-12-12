@@ -27,7 +27,8 @@ class ElectricityState {
   MeterRecord? get lastRecord => records.isEmpty ? null : records.first;
 
   /// آخر قراءة عداد معروفة: آخر قراءة مسجّلة، أو قراءة البداية من الإعدادات
-  double? get lastReading => lastRecord?.currentReading ?? settings.startingReading;
+  double? get lastReading =>
+      lastRecord?.currentReading ?? settings.startingReading;
 
   // ---------------- حسابات الدورة الحالية ----------------
   PeriodSummary get periodSummary => PeriodCalculator.summarize(
@@ -158,8 +159,8 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     // مستند المستخدم فيه الميزانية والإعدادات مع بعض
     _budgetSub = _userDoc.snapshots().listen((snap) {
       final data = snap.data();
-      final budget = (data?['monthlyBudget'] as num?)?.toDouble() ??
-          _defaultBudget;
+      final budget =
+          (data?['monthlyBudget'] as num?)?.toDouble() ?? _defaultBudget;
       final settings = UserSettings.fromMap(
         data?['settings'] as Map<String, dynamic>?,
       );
@@ -244,9 +245,7 @@ class ElectricityCubit extends Cubit<ElectricityState> {
   // ---------------------------------------------------------------
   Future<void> updateBudget(double newBudget) async {
     if (_uid == null) return;
-    await _userDoc.set({
-      'monthlyBudget': newBudget,
-    }, SetOptions(merge: true));
+    await _userDoc.set({'monthlyBudget': newBudget}, SetOptions(merge: true));
   }
 
   /// بتحفظ إعدادات المستخدم في users/{uid} تحت حقل settings
@@ -275,7 +274,14 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     final now = DateTime.now();
     var when = date == null
         ? now
-        : DateTime(date.year, date.month, date.day, now.hour, now.minute, now.second);
+        : DateTime(
+            date.year,
+            date.month,
+            date.day,
+            now.hour,
+            now.minute,
+            now.second,
+          );
     // لو في نفس يوم آخر قراءة، نضمن إن الترتيب يفضل صح
     final last = state.lastRecord;
     if (last != null && !when.isAfter(last.date)) {
@@ -440,21 +446,29 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     await _appliancesCol.doc(id).delete();
   }
 
-  /// بتمسح كل بيانات المستخدم من Firestore (بتتنادى قبل حذف الحساب)
+  /// بتمسح كل بيانات المستخدم من Firestore (بتتنادى قبل حذف الحساب).
+  /// الـ Batch في Firestore حده 500 عملية، فبنقسّم المسح على دفعات.
   Future<void> deleteAllUserData() async {
     if (_uid == null) return;
     final readings = await _recordsCol.get();
     final appliances = await _appliancesCol.get();
 
-    final batch = FirebaseFirestore.instance.batch();
-    for (final d in readings.docs) {
-      batch.delete(d.reference);
+    final refs = <DocumentReference<Map<String, dynamic>>>[
+      ...readings.docs.map((d) => d.reference),
+      ...appliances.docs.map((d) => d.reference),
+    ];
+
+    const chunkSize = 400;
+    for (var i = 0; i < refs.length; i += chunkSize) {
+      final batch = FirebaseFirestore.instance.batch();
+      final end = i + chunkSize > refs.length ? refs.length : i + chunkSize;
+      for (final ref in refs.sublist(i, end)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
     }
-    for (final d in appliances.docs) {
-      batch.delete(d.reference);
-    }
-    batch.delete(_userDoc);
-    await batch.commit();
+    // مستند المستخدم في الآخر
+    await _userDoc.delete();
   }
 
   @override

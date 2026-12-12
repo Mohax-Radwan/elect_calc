@@ -153,7 +153,7 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
         return;
       }
       Navigator.pop(context, record);
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _saving = false;
