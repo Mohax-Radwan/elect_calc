@@ -1,0 +1,304 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/app_models.dart';
+
+class ElectricityState {
+  final double monthlyBudget;
+  final List<MeterRecord> records;
+  final List<ApplianceItem> appliances;
+
+  ElectricityState({
+    required this.monthlyBudget,
+    required this.records,
+    required this.appliances,
+  });
+
+  double get latestMonthCost =>
+      records.isNotEmpty ? records.first.costEgp : 0.0;
+
+  double get latestMonthKwh =>
+      records.isNotEmpty ? records.first.consumptionKwh : 0.0;
+
+  double get totalAppliancesMonthlyKwh =>
+      appliances.fold(0.0, (sum, item) => sum + item.monthlyKwh);
+
+  double get totalAppliancesMonthlyCost =>
+      ElectricityTariffCalculator.calculateCostEgp(totalAppliancesMonthlyKwh);
+
+  ElectricityState copyWith({
+    double? monthlyBudget,
+    List<MeterRecord>? records,
+    List<ApplianceItem>? appliances,
+  }) {
+    return ElectricityState(
+      monthlyBudget: monthlyBudget ?? this.monthlyBudget,
+      records: records ?? this.records,
+      appliances: appliances ?? this.appliances,
+    );
+  }
+}
+
+/// بيخزن بيانات كل مستخدم في Firestore بالشكل ده:
+///
+/// users/{uid}                  -> email, createdAt, monthlyBudget
+/// users/{uid}/readings/{id}    -> قراءات العداد
+/// users/{uid}/appliances/{id}  -> الأجهزة
+///
+/// وبيتابع حالة تسجيل الدخول: لما المستخدم يدخل بيحمّل بياناته،
+/// ولما يخرج بيمسح اللي في الشاشة.
+class ElectricityCubit extends Cubit<ElectricityState> {
+  ElectricityCubit() : super(_emptyState()) {
+    _authSub = FirebaseAuth.instance.authStateChanges().listen(_onAuthChanged);
+  }
+
+  static const double _defaultBudget = 500.0;
+
+  // مفاتيح التخزين القديم على الموبايل (بنستخدمها مرة واحدة بس للنقل)
+  static const _budgetKey = 'monthly_budget';
+  static const _recordsKey = 'meter_records';
+  static const _appliancesKey = 'appliances_list';
+  static const _migratedKey = 'local_data_migrated_to_firestore';
+
+  static ElectricityState _emptyState() => ElectricityState(
+    monthlyBudget: _defaultBudget,
+    records: [],
+    appliances: [],
+  );
+
+  StreamSubscription<User?>? _authSub;
+  StreamSubscription<dynamic>? _budgetSub;
+  StreamSubscription<dynamic>? _recordsSub;
+  StreamSubscription<dynamic>? _appliancesSub;
+  String? _uid;
+
+  DocumentReference<Map<String, dynamic>> get _userDoc =>
+      FirebaseFirestore.instance.collection('users').doc(_uid);
+
+  CollectionReference<Map<String, dynamic>> get _recordsCol =>
+      _userDoc.collection('readings');
+
+  CollectionReference<Map<String, dynamic>> get _appliancesCol =>
+      _userDoc.collection('appliances');
+
+  // ---------------------------------------------------------------
+  // متابعة تسجيل الدخول والخروج
+  // ---------------------------------------------------------------
+  Future<void> _onAuthChanged(User? user) async {
+    await _cancelDataSubs();
+    if (isClosed) return;
+
+    _uid = user?.uid;
+    emit(_emptyState());
+    if (user == null) return;
+
+    final uid = user.uid;
+    _ensureUserDoc(user);
+    await _migrateLocalDataIfAny();
+
+    if (isClosed || _uid != uid) return;
+    _listenToUserData();
+  }
+
+  /// بنتأكد إن مستند المستخدم موجود (من غير ما نكتب فوق الميزانية)
+  void _ensureUserDoc(User user) {
+    final created = user.metadata.creationTime;
+    _userDoc
+        .set({
+          'email': user.email,
+          if (created != null) 'createdAt': Timestamp.fromDate(created),
+        }, SetOptions(merge: true))
+        .catchError((_) {});
+  }
+
+  void _listenToUserData() {
+    _budgetSub = _userDoc.snapshots().listen((snap) {
+      final budget =
+          (snap.data()?['monthlyBudget'] as num?)?.toDouble() ?? _defaultBudget;
+      if (!isClosed) emit(state.copyWith(monthlyBudget: budget));
+    }, onError: (_) {});
+
+    _recordsSub = _recordsCol.snapshots().listen((snap) {
+      final list = snap.docs.map((d) => MeterRecord.fromMap(d.data())).toList()
+        ..sort((a, b) => b.date.compareTo(a.date)); // الأحدث أولاً
+      if (!isClosed) emit(state.copyWith(records: list));
+    }, onError: (_) {});
+
+    _appliancesSub = _appliancesCol.snapshots().listen((snap) {
+      final list =
+          snap.docs.map((d) => ApplianceItem.fromMap(d.data())).toList()
+            ..sort((a, b) => a.id.compareTo(b.id)); // بترتيب الإضافة
+      if (!isClosed) emit(state.copyWith(appliances: list));
+    }, onError: (_) {});
+  }
+
+  Future<void> _cancelDataSubs() async {
+    await _budgetSub?.cancel();
+    await _recordsSub?.cancel();
+    await _appliancesSub?.cancel();
+    _budgetSub = null;
+    _recordsSub = null;
+    _appliancesSub = null;
+  }
+
+  // ---------------------------------------------------------------
+  // نقل البيانات القديمة (اللي كانت على الموبايل) مرة واحدة بس
+  // ---------------------------------------------------------------
+  Future<void> _migrateLocalDataIfAny() async {
+    if (_uid == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_migratedKey) == true) return;
+
+      final recordsJson = prefs.getStringList(_recordsKey) ?? [];
+      final appliancesJson = prefs.getStringList(_appliancesKey) ?? [];
+      final budget = prefs.getDouble(_budgetKey);
+
+      if (recordsJson.isNotEmpty ||
+          appliancesJson.isNotEmpty ||
+          budget != null) {
+        final batch = FirebaseFirestore.instance.batch();
+        for (final json in recordsJson) {
+          final r = MeterRecord.fromJson(json);
+          batch.set(_recordsCol.doc(r.id), r.toMap());
+        }
+        for (final json in appliancesJson) {
+          final a = ApplianceItem.fromJson(json);
+          batch.set(_appliancesCol.doc(a.id), a.toMap());
+        }
+        if (budget != null) {
+          batch.set(_userDoc, {
+            'monthlyBudget': budget,
+          }, SetOptions(merge: true));
+        }
+        await batch.commit().timeout(const Duration(seconds: 15));
+      }
+
+      await prefs.remove(_budgetKey);
+      await prefs.remove(_recordsKey);
+      await prefs.remove(_appliancesKey);
+      await prefs.setBool(_migratedKey, true);
+    } catch (_) {
+      // لو فشل (مفيش نت مثلاً) هنحاول تاني في المرة الجاية
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // العمليات (الواجهة بتتحدث لوحدها من الـ listeners)
+  // ---------------------------------------------------------------
+  Future<void> updateBudget(double newBudget) async {
+    if (_uid == null) return;
+    await _userDoc.set({
+      'monthlyBudget': newBudget,
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> addMeterRecord(double prev, double curr) async {
+    if (_uid == null) return;
+    final kwh = curr - prev;
+    final cost = ElectricityTariffCalculator.calculateCostEgp(kwh);
+    final newRecord = MeterRecord(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      previousReading: prev,
+      currentReading: curr,
+      consumptionKwh: kwh,
+      costEgp: cost,
+      date: DateTime.now(),
+    );
+    await _recordsCol.doc(newRecord.id).set(newRecord.toMap());
+  }
+
+  Future<void> deleteRecord(String id) async {
+    if (_uid == null) return;
+    await _recordsCol.doc(id).delete();
+  }
+
+  Future<void> addAppliance(ApplianceItem item) async {
+    if (_uid == null) return;
+    await _appliancesCol.doc(item.id).set(item.toMap());
+  }
+
+  Future<void> deleteAppliance(String id) async {
+    if (_uid == null) return;
+    await _appliancesCol.doc(id).delete();
+  }
+
+  /// بتمسح كل بيانات المستخدم من Firestore (بتتنادى قبل حذف الحساب)
+  Future<void> deleteAllUserData() async {
+    if (_uid == null) return;
+    final readings = await _recordsCol.get();
+    final appliances = await _appliancesCol.get();
+
+    final batch = FirebaseFirestore.instance.batch();
+    for (final d in readings.docs) {
+      batch.delete(d.reference);
+    }
+    for (final d in appliances.docs) {
+      batch.delete(d.reference);
+    }
+    batch.delete(_userDoc);
+    await batch.commit();
+  }
+
+  @override
+  Future<void> close() async {
+    await _authSub?.cancel();
+    await _cancelDataSubs();
+    return super.close();
+  }
+
+  /// توليد اقتراحات ذكية لتعديل ساعات تشغيل الأجهزة لتناسب الميزانية
+  List<String> getSmartUsageSuggestions() {
+    if (state.appliances.isEmpty) {
+      return [
+        'أضف أجهزتك الكهربائية للحصول على خطة تشغيل ذكية تناسب ميزانيتك.',
+      ];
+    }
+
+    final allowedKwh = ElectricityTariffCalculator.maxKwhForBudget(
+      state.monthlyBudget,
+    );
+    final currentKwh = state.totalAppliancesMonthlyKwh;
+
+    if (currentKwh <= allowedKwh) {
+      final spareKwh = (allowedKwh - currentKwh).toStringAsFixed(1);
+      return [
+        'ممتاز! استهلاك أجهزتك الحالي (${currentKwh.toStringAsFixed(1)} ك.و.س) يقع ضمن ميزانيتك (${state.monthlyBudget.toStringAsFixed(0)} ج.م).',
+        'لديك هامش أمان متبقٍ يقدر بـ $spareKwh كيلووات/ساعة شهرياً.',
+      ];
+    }
+
+    double excessKwh = currentKwh - allowedKwh;
+    final sorted = [...state.appliances]
+      ..sort((a, b) => b.monthlyKwh.compareTo(a.monthlyKwh));
+
+    List<String> tips = [
+      'تنبيه: استهلاك أجهزتك المتوقع (${state.totalAppliancesMonthlyCost.toStringAsFixed(1)} ج.م) يتجاوز ميزانيتك بمقدار ${excessKwh.toStringAsFixed(1)} ك.و.س شهرياً.',
+    ];
+
+    for (final app in sorted) {
+      if (excessKwh <= 0) break;
+      final kwPerHour = app.powerWatts / 1000.0;
+      if (kwPerHour <= 0) continue;
+
+      final maxReducibleKwh = app.monthlyKwh;
+      final kwhToCut = excessKwh > maxReducibleKwh
+          ? maxReducibleKwh * 0.5
+          : excessKwh;
+      final dailyHoursToCut = (kwhToCut / 30.0) / kwPerHour;
+      final suggestedHours = (app.dailyHours - dailyHoursToCut).clamp(
+        0.5,
+        app.dailyHours,
+      );
+
+      tips.add(
+        '• جهاز "${app.name}" (${app.powerWatts.toInt()} وات): يُنصح بتقليل تشغيله من ${app.dailyHours} ساعة إلى ${suggestedHours.toStringAsFixed(1)} ساعة يومياً لتوفير ${(kwhToCut).toStringAsFixed(1)} ك.و.س.',
+      );
+      excessKwh -= kwhToCut;
+    }
+
+    return tips;
+  }
+}

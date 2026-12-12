@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "87800374376",
+    "project_id": "elect-calc",
+    "storage_bucket": "elect-calc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:87800374376:android:b0e82632191f6f0ee2c7dd",
+        "android_client_info": {
+          "package_name": "com.example.elect_calc"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNbCv6FGHvr1IocXSkbyKeU-9bBN0Rtd0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

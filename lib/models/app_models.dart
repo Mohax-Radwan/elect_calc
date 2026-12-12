@@ -1,0 +1,227 @@
+import 'dart:convert';
+
+class MeterRecord {
+  final String id;
+  final double previousReading;
+  final double currentReading;
+  final double consumptionKwh;
+  final double costEgp;
+  final DateTime date;
+
+  MeterRecord({
+    required this.id,
+    required this.previousReading,
+    required this.currentReading,
+    required this.consumptionKwh,
+    required this.costEgp,
+    required this.date,
+  });
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'previousReading': previousReading,
+    'currentReading': currentReading,
+    'consumptionKwh': consumptionKwh,
+    'costEgp': costEgp,
+    'date': date.toIso8601String(),
+  };
+
+  factory MeterRecord.fromMap(Map<String, dynamic> map) => MeterRecord(
+    id: map['id'],
+    previousReading: (map['previousReading'] as num).toDouble(),
+    currentReading: (map['currentReading'] as num).toDouble(),
+    consumptionKwh: (map['consumptionKwh'] as num).toDouble(),
+    costEgp: (map['costEgp'] as num).toDouble(),
+    date: DateTime.parse(map['date']),
+  );
+
+  String toJson() => json.encode(toMap());
+  factory MeterRecord.fromJson(String source) =>
+      MeterRecord.fromMap(json.decode(source));
+}
+
+class ApplianceItem {
+  final String id;
+  final String name;
+  final double powerWatts;
+  final double voltage;
+  final double dailyHours;
+
+  ApplianceItem({
+    required this.id,
+    required this.name,
+    required this.powerWatts,
+    required this.voltage,
+    required this.dailyHours,
+  });
+
+  double get currentAmps => voltage > 0 ? powerWatts / voltage : 0;
+  double get dailyKwh => (powerWatts * dailyHours) / 1000.0;
+  double get monthlyKwh => dailyKwh * 30.0;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'name': name,
+    'powerWatts': powerWatts,
+    'voltage': voltage,
+    'dailyHours': dailyHours,
+  };
+
+  factory ApplianceItem.fromMap(Map<String, dynamic> map) => ApplianceItem(
+    id: map['id'],
+    name: map['name'],
+    powerWatts: (map['powerWatts'] as num).toDouble(),
+    voltage: (map['voltage'] as num).toDouble(),
+    dailyHours: (map['dailyHours'] as num).toDouble(),
+  );
+
+  String toJson() => json.encode(toMap());
+  factory ApplianceItem.fromJson(String source) =>
+      ApplianceItem.fromMap(json.decode(source));
+}
+
+class TariffBreakdown {
+  final double totalCostEgp;
+  final String tierName;
+  final double? remainingToNextTier;
+  final String? nextTierName;
+  final List<String> details;
+
+  TariffBreakdown({
+    required this.totalCostEgp,
+    required this.tierName,
+    this.remainingToNextTier,
+    this.nextTierName,
+    required this.details,
+  });
+}
+
+class ElectricityTariffCalculator {
+  /// حساب التكلفة مع إرجاع اسم الشريحة وتفاصيل الحساب لكل شريحة
+  static TariffBreakdown calculateDetailedBreakdown(double kwh) {
+    if (kwh <= 0) {
+      return TariffBreakdown(
+        totalCostEgp: 0.0,
+        tierName: 'لا يوجد استهلاك',
+        details: [],
+      );
+    }
+
+    if (kwh <= 50) {
+      final part1 = kwh * 0.68;
+      final total = part1 + 2.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة الأولى (0 - 50 ك.و.س)',
+        remainingToNextTier: double.parse((50 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة الثانية',
+        details: [
+          '${kwh.toStringAsFixed(1)} ك.و.س × 0.68 ج.م = ${part1.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 2.00 ج.م',
+        ],
+      );
+    } else if (kwh <= 100) {
+      final part1 = 50 * 0.68;
+      final part2 = (kwh - 50) * 0.78;
+      final total = part1 + part2 + 2.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة الثانية (51 - 100 ك.و.س)',
+        remainingToNextTier: double.parse((100 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة الثالثة',
+        details: [
+          'أول 50 ك.و.س × 0.68 ج.م = 34.00 ج.م',
+          '${(kwh - 50).toStringAsFixed(1)} ك.و.س التالية × 0.78 ج.م = ${part2.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 2.00 ج.م',
+        ],
+      );
+    } else if (kwh <= 200) {
+      final part1 = kwh * 0.95;
+      final total = part1 + 6.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة الثالثة (0 - 200 ك.و.س)',
+        remainingToNextTier: double.parse((200 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة الرابعة',
+        details: [
+          '${kwh.toStringAsFixed(1)} ك.و.س × 0.95 ج.م = ${part1.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 6.00 ج.م',
+        ],
+      );
+    } else if (kwh <= 350) {
+      final part1 = 200 * 0.95;
+      final part2 = (kwh - 200) * 1.55;
+      final total = part1 + part2 + 11.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة الرابعة (201 - 350 ك.و.س)',
+        remainingToNextTier: double.parse((350 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة الخامسة',
+        details: [
+          'أول 200 ك.و.س × 0.95 ج.م = 190.00 ج.م',
+          '${(kwh - 200).toStringAsFixed(1)} ك.و.س التالية × 1.55 ج.م = ${part2.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 11.00 ج.م',
+        ],
+      );
+    } else if (kwh <= 650) {
+      final part1 = 200 * 0.95;
+      final part2 = 150 * 1.55;
+      final part3 = (kwh - 350) * 1.95;
+      final total = part1 + part2 + part3 + 15.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة الخامسة (351 - 650 ك.و.س)',
+        remainingToNextTier: double.parse((650 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة السادسة',
+        details: [
+          'أول 200 ك.و.س × 0.95 ج.م = 190.00 ج.م',
+          '150 ك.و.س التالية × 1.55 ج.م = 232.50 ج.م',
+          '${(kwh - 350).toStringAsFixed(1)} ك.و.س التالية × 1.95 ج.م = ${part3.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 15.00 ج.م',
+        ],
+      );
+    } else if (kwh <= 1000) {
+      final part1 = kwh * 2.10;
+      final total = part1 + 25.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة السادسة (651 - 1000 ك.و.س)',
+        remainingToNextTier: double.parse((1000 - kwh).toStringAsFixed(1)),
+        nextTierName: 'الشريحة السابعة',
+        details: [
+          '${kwh.toStringAsFixed(1)} ك.و.س × 2.10 ج.م = ${part1.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 25.00 ج.م',
+        ],
+      );
+    } else {
+      final part1 = kwh * 2.23;
+      final total = part1 + 40.0;
+      return TariffBreakdown(
+        totalCostEgp: double.parse(total.toStringAsFixed(2)),
+        tierName: 'الشريحة السابعة (أكثر من 1000 ك.و.س)',
+        details: [
+          '${kwh.toStringAsFixed(1)} ك.و.س × 2.23 ج.م = ${part1.toStringAsFixed(2)} ج.م',
+          'مقابل خدمة العملاء = 40.00 ج.م',
+        ],
+      );
+    }
+  }
+
+  static double calculateCostEgp(double kwh) =>
+      calculateDetailedBreakdown(kwh).totalCostEgp;
+
+  static double maxKwhForBudget(double budgetEgp) {
+    if (budgetEgp <= 5) return 0;
+    double low = 0;
+    double high = 5000;
+    for (int i = 0; i < 40; i++) {
+      double mid = (low + high) / 2;
+      if (calculateCostEgp(mid) <= budgetEgp) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return double.parse(low.toStringAsFixed(1));
+  }
+}
