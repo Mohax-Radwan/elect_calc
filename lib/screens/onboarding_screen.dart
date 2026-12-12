@@ -21,10 +21,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   late final TextEditingController _startingCtrl;
   bool _saving = false;
 
+  /// في وضع التعديل ولسه عندك قراءات مسجّلة: قراءة البداية بتتقفل (الخطوة 14)
+  late final bool _startingLocked;
+
   @override
   void initState() {
     super.initState();
-    final s = context.read<ElectricityCubit>().state.settings;
+    final cubitState = context.read<ElectricityCubit>().state;
+    final s = cubitState.settings;
+    _startingLocked = widget.isEditing && cubitState.records.isNotEmpty;
     _cycleDay = s.billingCycleDay;
     _alertTier = s.alertTierEnabled;
     _reminder = s.reminderEnabled;
@@ -42,7 +47,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _save() async {
     final raw = _startingCtrl.text.trim();
     double? starting;
-    if (raw.isNotEmpty) {
+    if (!_startingLocked && raw.isNotEmpty) {
       starting = double.tryParse(raw);
       if (starting == null || starting < 0) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -55,8 +60,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final cubit = context.read<ElectricityCubit>();
     final newSettings = cubit.state.settings.copyWith(
       billingCycleDay: _cycleDay,
-      startingReading: starting,
-      clearStartingReading: starting == null,
+      // لو الحقل مقفول بنسيب قراءة البداية زي ما هي
+      startingReading: _startingLocked ? null : starting,
+      clearStartingReading: !_startingLocked && starting == null,
       alertTierEnabled: _alertTier,
       reminderEnabled: _reminder,
       onboardingDone: true,
@@ -132,17 +138,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   const SizedBox(height: 16),
                   TextField(
                     controller: _startingCtrl,
+                    enabled: !_startingLocked,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     decoration: InputDecoration(
                       labelText: 'قراءة العداد دلوقتي (اختياري)',
-                      helperText:
-                          'لو سبتها فاضية، أول قراءة هتسجلها هتبقى نقطة البداية',
+                      helperText: _startingLocked
+                          ? 'مقفولة لأن عندك قراءات مسجّلة. لو عايز تغيّر نقطة البداية عدّل أول قراءة من سجل القراءات.'
+                          : 'لو سبتها فاضية، أول قراءة هتسجلها هتبقى نقطة البداية',
+                      helperMaxLines: 3,
                       border: const OutlineInputBorder(),
-                      suffixIcon: SmartInputSuffixButtons(
-                        controller: _startingCtrl,
-                      ),
+                      suffixIcon: _startingLocked
+                          ? null
+                          : SmartInputSuffixButtons(controller: _startingCtrl),
                     ),
                   ),
                 ],

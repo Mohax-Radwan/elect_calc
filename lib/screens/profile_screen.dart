@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../cubit/electricity_cubit.dart';
 import 'auth_screens.dart';
+import 'onboarding_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -168,6 +169,25 @@ class ProfileScreen extends StatelessWidget {
                       title: const Text('تعديل الاسم'),
                       trailing: const Icon(Icons.chevron_left),
                       onTap: () => _editName(context, user),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(
+                        Icons.settings_outlined,
+                        color: Colors.teal,
+                      ),
+                      title: const Text('إعدادات الحساب'),
+                      subtitle: const Text(
+                        'يوم بداية الدورة والتنبيهات والتذكير',
+                      ),
+                      trailing: const Icon(Icons.chevron_left),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const OnboardingScreen(isEditing: true),
+                        ),
+                      ),
                     ),
                     const Divider(height: 1),
                     ListTile(
