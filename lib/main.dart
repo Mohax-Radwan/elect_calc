@@ -7,9 +7,9 @@ import 'cubit/electricity_cubit.dart';
 import 'screens/appliances_screen.dart';
 import 'screens/charts_and_budget_screen.dart';
 import 'screens/home_screen.dart';
-import 'screens/meter_calculator_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/readings_history_screen.dart';
 import 'widgets/add_reading_sheet.dart';
 
 void main() async {
@@ -58,7 +58,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     final screens = <Widget>[
       HomeScreen(onAddReading: () => showAddReadingSheet(context)),
-      const MeterCalculatorScreen(),
+      const ReadingsHistoryScreen(),
       const ChartsAndBudgetScreen(),
       const AppliancesScreen(),
       const ProfileScreen(),

@@ -257,21 +257,6 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     }, SetOptions(merge: true));
   }
 
-  Future<void> addMeterRecord(double prev, double curr) async {
-    if (_uid == null) return;
-    final kwh = curr - prev;
-    final cost = ElectricityTariffCalculator.calculateCostEgp(kwh);
-    final newRecord = MeterRecord(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      previousReading: prev,
-      currentReading: curr,
-      consumptionKwh: kwh,
-      costEgp: cost,
-      date: DateTime.now(),
-    );
-    await _recordsCol.doc(newRecord.id).set(newRecord.toMap());
-  }
-
   /// بتضيف قراءة بالقراءة الحالية بس، والسابقة بتتجاب أوتوماتيك
   /// (آخر قراءة مسجّلة أو قراءة البداية). لو دي أول قراءة خالص بتتسجل كنقطة بداية.
   /// [isReset] = true لو القراءة أقل من السابقة بسبب تصفير أو تغيير عداد.
@@ -321,9 +306,128 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     return record;
   }
 
+  // ---------------------------------------------------------------
+  // تعديل وحذف القراءات (مع إعادة حساب القراءة المتأثرة والقراءة اللي بعدها)
+  // ---------------------------------------------------------------
+
+  /// القراءات مترتبة من الأقدم للأحدث
+  List<MeterRecord> _ascending() =>
+      [...state.records]..sort((a, b) => a.date.compareTo(b.date));
+
+  /// بتبني القراءة [r] من جديد بناءً على اللي قبلها [pred].
+  /// القراءة اللي isReset السابقة ليها 0 والاستهلاك = القراءة نفسها.
+  /// لو قراءة عادية بقت أقل من اللي قبلها (مثلاً بعد حذف تصفير) بتتحول isReset.
+  MeterRecord _rebuild(
+    MeterRecord r,
+    MeterRecord? pred, {
+    double? current,
+    DateTime? date,
+    bool replaceNote = false,
+    String? note,
+  }) {
+    final curr = current ?? r.currentReading;
+    var reset = r.isReset;
+    var prev = reset
+        ? 0.0
+        : (pred?.currentReading ?? state.settings.startingReading ?? curr);
+    if (!reset && curr < prev) {
+      reset = true;
+      prev = 0.0;
+    }
+    final kwh = curr - prev;
+    return MeterRecord(
+      id: r.id,
+      previousReading: prev,
+      currentReading: curr,
+      consumptionKwh: kwh,
+      costEgp: ElectricityTariffCalculator.calculateCostEgp(kwh),
+      date: date ?? r.date,
+      note: replaceNote ? note : r.note,
+      isReset: reset,
+    );
+  }
+
+  Future<void> _commit(WriteBatch batch) async {
+    try {
+      // لو مفيش نت الكتابة بتتحفظ محلياً وبتتبعت بعدين، فمش هنستنى كتير
+      await batch.commit().timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      // اتحفظت محلياً
+    }
+  }
+
+  /// بتعدّل قراءة (القراءة والتاريخ والملاحظة).
+  /// بترجّع رسالة خطأ لو التعديل مش منطقي، أو null لو نجح.
+  Future<String?> updateRecord(
+    String id, {
+    required double current,
+    required DateTime date,
+    String? note,
+  }) async {
+    if (_uid == null) return 'مفيش مستخدم مسجّل دخول';
+    final asc = _ascending();
+    final i = asc.indexWhere((r) => r.id == id);
+    if (i < 0) return 'القراءة دي مش موجودة';
+
+    final old = asc[i];
+    final pred = i > 0 ? asc[i - 1] : null;
+    final next = i < asc.length - 1 ? asc[i + 1] : null;
+
+    if (!old.isReset) {
+      final floor = pred?.currentReading ?? state.settings.startingReading;
+      if (floor != null && current < floor) {
+        return 'القراءة لازم تكون أكبر من أو تساوي القراءة اللي قبلها ($floor)';
+      }
+    }
+    if (next != null && !next.isReset && next.currentReading < current) {
+      return 'القراءة اللي بعدها (${next.currentReading}) أقل من الرقم ده';
+    }
+
+    // نضمن إن الترتيب الزمني بين القراءات يفضل صح
+    var when = date;
+    if (pred != null && !when.isAfter(pred.date)) {
+      when = pred.date.add(const Duration(seconds: 1));
+    }
+    if (next != null && !when.isBefore(next.date)) {
+      when = next.date.subtract(const Duration(seconds: 1));
+    }
+
+    final updated = _rebuild(
+      old,
+      pred,
+      current: current,
+      date: when,
+      replaceNote: true,
+      note: note,
+    );
+
+    final batch = FirebaseFirestore.instance.batch();
+    batch.set(_recordsCol.doc(updated.id), updated.toMap());
+    if (next != null) {
+      final rebuiltNext = _rebuild(next, updated);
+      batch.set(_recordsCol.doc(rebuiltNext.id), rebuiltNext.toMap());
+    }
+    await _commit(batch);
+    return null;
+  }
+
+  /// بتحذف قراءة وبتعيد حساب القراءة اللي بعدها
   Future<void> deleteRecord(String id) async {
     if (_uid == null) return;
-    await _recordsCol.doc(id).delete();
+    final asc = _ascending();
+    final i = asc.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+
+    final pred = i > 0 ? asc[i - 1] : null;
+    final next = i < asc.length - 1 ? asc[i + 1] : null;
+
+    final batch = FirebaseFirestore.instance.batch();
+    batch.delete(_recordsCol.doc(id));
+    if (next != null) {
+      final rebuiltNext = _rebuild(next, pred);
+      batch.set(_recordsCol.doc(rebuiltNext.id), rebuiltNext.toMap());
+    }
+    await _commit(batch);
   }
 
   Future<void> addAppliance(ApplianceItem item) async {

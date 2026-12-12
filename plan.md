@@ -94,7 +94,7 @@
 - لو لا: ارجع للإدخال من غير حفظ.
 - حدّث حسابات الفترة (الخطوة 4) إنها تتعامل مع `isReset` صح.
 
-### [ ] الخطوة 8: شاشة سجل القراءات + تعديل وحذف
+### [x] الخطوة 8: شاشة سجل القراءات + تعديل وحذف
 **الملفات:** ملف جديد `screens/readings_history_screen.dart` + `cubit/electricity_cubit.dart`
 - انقل قايمة "سجل القراءات السابقة" من `meter_calculator_screen` لشاشة جديدة، وبعدين امسح `meter_calculator_screen.dart` وشيل الاستيراد من `main.dart`، وامسح دالة `addMeterRecord(prev, curr)` القديمة من الـ Cubit (الخطوة 6 سابتها عشان الشاشة القديمة تفضل تشتغل). التاب التاني يفتح السجل.
 - كل عنصر فيه: الاستهلاك، التكلفة، الشريحة، التاريخ، الملاحظة.
@@ -159,3 +159,4 @@
 - الخطوة 5: ملف جديد `screens/home_screen.dart` (`HomeScreen(onAddReading)`: فترة الدورة، الاستهلاك والتكلفة، كارت الشريحة مع شريط تقدم، المتوسط والتوقع، حالة فاضية، وFAB إضافة قراءة). `main.dart`: 5 تابات (الرئيسية، القراءات=MeterCalculatorScreen مؤقتاً، التحليلات، الأجهزة، حسابي) وزر الإضافة بيفتح تاب القراءات (index 1) لحد الخطوة 6.
 - الخطوة 6: ملف جديد `widgets/add_reading_sheet.dart` (`showAddReadingSheet(context)`: القراءة الحالية بالصوت/OCR، التاريخ، ملاحظة، والسابقة أوتوماتيك، وبعد الحفظ Dialog فيه النتيجة). `MeterRecord` فيه `note` اختياري. الـ Cubit: `addReading({current, date, note})` الجديدة + getters `lastRecord` و`lastReading` في الـ State. القراءة الأقل من السابقة لسه بتتمنع برسالة (الخطوة 7). زر الرئيسية بقى بيفتح الـ sheet. `addMeterRecord` القديمة لسه موجودة للشاشة القديمة وهتتمسح في الخطوة 8.
 - الخطوة 7: `MeterRecord.isReset` (افتراضي false). في الـ sheet لو الحالية < السابقة بيظهر Dialog (أيوه عداد جديد / لا هصحح). الـ Cubit: `addReading(..., isReset)` بيحسب الاستهلاك من الصفر ويخزن previousReading=0. `PeriodCalculator.summarize` بقى استهلاك الدورة = مجموع `consumptionKwh` لقراءات الدورة (بدل آخر قراءة − قراءة البداية)، فالتصفير بيتحسب صح.
+- الخطوة 8: ملف جديد `screens/readings_history_screen.dart` (سجل القراءات + FAB إضافة + قايمة تعديل/حذف + Dialog تعديل). الـ Cubit: `updateRecord(id, current, date, note)` بترجّع رسالة خطأ أو null، و`deleteRecord` بيعيد حساب القراءة اللي بعدها في Batch (القراءة اللي `isReset` متتغيرش، وقراءة عادية بقت أقل من اللي قبلها بتتحول isReset). اتشالت `addMeterRecord` القديمة. `main.dart` تاب القراءات بقى `ReadingsHistoryScreen`. المستخدم لازم يمسح `meter_calculator_screen.dart` يدوياً.
