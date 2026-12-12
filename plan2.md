@@ -51,19 +51,19 @@
 
 ## المرحلة أ: إصلاحات الإدخال (OCR + الصوت + الكيبورد)
 
-### [ ] الخطوة 1: إلغاء التركيز لما اليوزر يضغط برّه الـ TextField
+### [x] الخطوة 1: إلغاء التركيز لما اليوزر يضغط برّه الـ TextField
 **ارفع لي:** `main.dart`
 - في `MaterialApp.builder` لُفّ الـ child بـ `Listener` أو `GestureDetector(behavior: HitTestBehavior.translucent)` بيعمل `FocusManager.instance.primaryFocus?.unfocus()` لما اليوزر يضغط على أي مكان فاضي.
 - لازم يشتغل جوه الـ Dialogs والـ Bottom Sheets كمان (دي بتتفتح جوه الـ Navigator اللي تحت الـ builder فالمفروض تتغطى). اتأكد من ده.
 - متكسرش الضغط على الأزرار أو الـ scroll. لو الـ GestureDetector بيعمل مشكلة استخدم `Listener(onPointerDown)`.
 - هتتنقل نفس الفكرة لـ `MaterialApp.router` في الخطوة 12.
 
-### [ ] الخطوة 2: زرار OCR في نافذة تعديل القراءة
+### [x] الخطوة 2: زرار OCR في نافذة تعديل القراءة
 **ارفع لي:** `screens/readings_history_screen.dart`, `widgets/voice_and_ocr_inputs.dart`
 - في `_EditReadingDialog` الـ `SmartInputSuffixButtons` متعمله `enableOcr: false`. شيل ده عشان الـ OCR يشتغل.
 - راجع كل أماكن استخدام `SmartInputSuffixButtons` (Onboarding، إضافة قراءة، تعديل قراءة) وتأكد إن الاتنين (صوت و OCR) ظاهرين في الكل.
 
-### [ ] الخطوة 3: رسائل الخطأ تظهر فوق الـ Bottom Sheet
+### [x] الخطوة 3: رسائل الخطأ تظهر فوق الـ Bottom Sheet
 **ارفع لي:** `widgets/voice_and_ocr_inputs.dart`
 - المشكلة: الـ SnackBar بيظهر ورا الـ Bottom Sheet فاليوزر مبيشوفوش.
 - الحل: كل رسائل الـ OCR والصوت (مفيش أرقام، خطأ في الاتصال، timeout، الخدمة مش متاحة) تتعرض في `AlertDialog` صغير (`showDialog` بـ `useRootNavigator: true`) فيه رسالة واضحة وزر "تمام"، ولو الخطأ OCR زر "حاول تاني".
@@ -283,4 +283,6 @@
 
 ## سجل التقدم
 (كلود يضيف هنا سطر بعد كل خطوة)
-AV
+- الخطوة 1: كانت متنفّذة فعلًا في `main.dart` اللي المستخدم رفعه: `GestureDetector(behavior: HitTestBehavior.translucent, onTap: unfocus)` لافّ الـ child جوه `Directionality` في `MaterialApp.builder` (والـ child هو الـ Navigator فبيغطي الـ Dialogs والـ Bottom Sheets). اتعلّمت `[x]` من غير تعديل.
+- الخطوة 2: في `screens/readings_history_screen.dart` اتشال `enableOcr: false` من `SmartInputSuffixButtons` في `_EditReadingDialog`، فزرار الـ OCR بقى ظاهر جنب الصوت في تعديل القراءة. راجعت كل الأماكن: إضافة قراءة (`add_reading_sheet.dart`) وتعديل قراءة الاتنين ظاهرين. الـ Onboarding الاتنين ظاهرين في أول مرة، وفي وضع التعديل لو في قراءات مسجّلة الحقل نفسه مقفول (من الخطوة 14 في الخطة الأولى) فالزراير مخفية قصدًا.
+- الخطوة 3: `widgets/voice_and_ocr_inputs.dart`: كل رسائل الـ OCR والصوت (مفيش أرقام، مفيش نت، timeout، مشكلة مفتاح/سيرفر، خدمة الصوت مش متاحة، فشل فتح الكاميرا) بقت في `AlertDialog` بـ `useRootNavigator: true` عبر دالة واحدة `_showMessageDialog` (بتاخد title وmessage وقايمة actions)، وكل النصوص مجمّعة في كلاس `_Msg` عشان تتحوّل لـ `tr()` في الخطوة 23. وقت الـ OCR بيظهر Dialog تحميل "جاري قراءة العداد..." فيه زرار إلغاء (بيلغي الطلب بـ `CancelToken`) واتقفل في `finally`. لو الطلب عدّى 20 ثانية (أو timeout من الشبكة) بيظهر "الأمر أخد وقت" بخيارين: حاول تاني / هكتب الرقم بنفسي. أخطاء الـ OCR فيها زرار "حاول تاني" (إلا مشكلة المفتاح)، و"مفيش أرقام" فيها "صوّر تاني". `services/gemini_ocr_service.dart`: اتضاف `OcrErrorType` و`OcrException` (بتتفرّق بين مفتاح ناقص / timeout / مفيش نت / خطأ سيرفر بكوده / إلغاء)، و`extractMeterNumbers(file, {cancelToken})`، وتفاصيل الأخطاء التقنية بتتطبع في الـ debug log بس ومبتتعرضش للمستخدم. الـ spinner الصغير اللي كان في مكان زرار الـ OCR اتشال (الـ Dialog مكانه). الصوت ماتغيّرش غير في الرسالة (الخطوة 5 و6 هيشتغلوا عليه).

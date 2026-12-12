@@ -1,7 +1,27 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import '../core/constants/api_keys.dart';
+
+/// أنواع أخطاء الـ OCR (الواجهة بتحوّلها لرسائل واضحة للمستخدم)
+enum OcrErrorType { missingKey, timeout, noInternet, server, cancelled, unknown }
+
+class OcrException implements Exception {
+  final OcrErrorType type;
+
+  /// كود HTTP لو الخطأ جاي من السيرفر
+  final int? statusCode;
+
+  /// تفاصيل تقنية للـ debug بس (متتعرضش للمستخدم)
+  final String? details;
+
+  const OcrException(this.type, {this.statusCode, this.details});
+
+  @override
+  String toString() =>
+      'OcrException($type, status: $statusCode, details: $details)';
+}
 
 class GeminiOcrService {
   /// المفتاح موجود في core/constants/api_keys.dart (الملف ده في .gitignore)
@@ -37,9 +57,16 @@ class GeminiOcrService {
   }
 
   /// بترجع قائمة أرقام محتملة (الأرجح أولاً)
-  static Future<List<String>> extractMeterNumbers(File image) async {
+  /// [cancelToken] بيخلّي الواجهة تقدر تلغي الطلب (زرار إلغاء).
+  static Future<List<String>> extractMeterNumbers(
+    File image, {
+    CancelToken? cancelToken,
+  }) async {
     if (_apiKey.isEmpty || _apiKey == 'PUT_YOUR_KEY_HERE') {
-      throw Exception('مفتاح Gemini غير مضبوط في core/constants/api_keys.dart');
+      throw const OcrException(
+        OcrErrorType.missingKey,
+        details: 'مفتاح Gemini غير مضبوط في core/constants/api_keys.dart',
+      );
     }
 
     final bytes = await image.readAsBytes();
@@ -47,6 +74,7 @@ class GeminiOcrService {
     try {
       final response = await _dio.post(
         'models/$_model:generateContent',
+        cancelToken: cancelToken,
         data: {
           'contents': [
             {
@@ -91,11 +119,31 @@ class GeminiOcrService {
           .toSet()
           .toList();
     } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        throw const OcrException(OcrErrorType.cancelled);
+      }
       final code = e.response?.statusCode;
       if (code != null) {
-        throw Exception('Gemini error $code: ${e.response?.data}');
+        debugPrint('Gemini error $code: ${e.response?.data}');
+        throw OcrException(
+          OcrErrorType.server,
+          statusCode: code,
+          details: '${e.response?.data}',
+        );
       }
-      throw Exception('مشكلة في الاتصال بالإنترنت: ${e.message}');
+      switch (e.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+          throw OcrException(OcrErrorType.timeout, details: e.message);
+        case DioExceptionType.connectionError:
+          throw OcrException(OcrErrorType.noInternet, details: e.message);
+        default:
+          if (e.error is SocketException) {
+            throw OcrException(OcrErrorType.noInternet, details: e.message);
+          }
+          throw OcrException(OcrErrorType.unknown, details: e.message);
+      }
     }
   }
 }
