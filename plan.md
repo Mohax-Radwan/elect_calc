@@ -49,7 +49,7 @@
 - فيه `toMap` و `fromMap` بقيم افتراضية آمنة لو الحقل ناقص.
 - ضيف في `ElectricityTariffCalculator` قايمة `tierLimits = [50, 100, 200, 350, 650, 1000]` ودالة `nextTierLimit(double kwh)` ترجّع حد الشريحة الجاية (أو null في الأخيرة). بس كده، متغيّرش في الحساب.
 
-### [ ] الخطوة 2: تخزين الإعدادات في الـ Cubit
+### [x] الخطوة 2: تخزين الإعدادات في الـ Cubit
 **الملفات:** `cubit/electricity_cubit.dart`
 - ضيف `settings` في `ElectricityState` (و `copyWith`).
 - خزّنها جوه `users/{uid}` في حقل `settings` (map)، واسمع لها في `_listenToUserData` مع الميزانية.
@@ -59,7 +59,7 @@
 ### [ ] الخطوة 3: شاشة الإعدادات الأولية (Onboarding)
 **الملفات:** ملف جديد `screens/onboarding_screen.dart` + `main.dart`
 - شاشة واحدة بسيطة فيها: يوم بداية الدورة (Dropdown 1-28)، قراءة البداية الحالية (اختياري، مع زراير الصوت والـ OCR الموجودين `SmartInputSuffixButtons`)، سويتش "نبهني قبل الشريحة الأعلى"، سويتش "ذكّرني بتسجيل القراءة"، وزر "ابدأ".
-- في `AuthGate`: لو المستخدم داخل وـ `settings.onboardingDone == false` افتح الـ Onboarding بدل `MainNavigationScreen` (استنى لحد ما بيانات الـ Cubit تحمل عشان متظهرش الشاشة غلط).
+- في `AuthGate`: لو المستخدم داخل وـ `settings.onboardingDone == false` افتح الـ Onboarding بدل `MainNavigationScreen` (استنى لحد ما `state.settingsLoaded == true` عشان متظهرش الشاشة غلط، الحقل ده اتضاف في الخطوة 2).
 - نفس الشاشة هنعيد استخدامها في الخطوة 14 للتعديل.
 
 ### [ ] الخطوة 4: حسابات الفترة (دوال بس من غير UI)
@@ -153,3 +153,4 @@
 (كلود يضيف هنا سطر بعد كل خطوة)
 - الخطوة 0: المفتاح اتنقل لـ `core/constants/api_keys.dart` (في .gitignore) مع `api_keys.example.dart`، واسم الموديل `gemini-3.5-flash` متأكد إنه صالح. المستخدم لسه لازم يعمل Revoke للمفتاح القديم ويراجع Firestore Rules.
 - الخطوة 1: في `models/app_models.dart` اتضاف كلاس `UserSettings` (billingCycleDay, startingReading, alertTierEnabled, alertTierThresholdKwh, reminderEnabled, onboardingDone) مع `copyWith(clearStartingReading)` و`toMap`/`fromMap(Map?)` بقيم افتراضية. واتضاف `ElectricityTariffCalculator.tierLimits` و`nextTierLimit(kwh)` (بترجع null بعد 1000). الحساب نفسه ماتغيّرش.
+- الخطوة 2: في `cubit/electricity_cubit.dart` اتضاف `settings` و`settingsLoaded` في `ElectricityState` (و`copyWith`)، ومستند المستخدم بيتسمع له مرة واحدة للميزانية والإعدادات، وفيه `updateSettings(UserSettings)` بتكتب في `users/{uid}.settings`. المستخدمين القدام (من غير settings) هيطلعلهم `onboardingDone=false`.

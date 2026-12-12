@@ -9,11 +9,17 @@ class ElectricityState {
   final double monthlyBudget;
   final List<MeterRecord> records;
   final List<ApplianceItem> appliances;
+  final UserSettings settings;
+
+  /// بتبقى true بعد ما مستند المستخدم (الميزانية + الإعدادات) يتحمّل من Firestore
+  final bool settingsLoaded;
 
   ElectricityState({
     required this.monthlyBudget,
     required this.records,
     required this.appliances,
+    this.settings = const UserSettings(),
+    this.settingsLoaded = false,
   });
 
   double get latestMonthCost =>
@@ -32,18 +38,22 @@ class ElectricityState {
     double? monthlyBudget,
     List<MeterRecord>? records,
     List<ApplianceItem>? appliances,
+    UserSettings? settings,
+    bool? settingsLoaded,
   }) {
     return ElectricityState(
       monthlyBudget: monthlyBudget ?? this.monthlyBudget,
       records: records ?? this.records,
       appliances: appliances ?? this.appliances,
+      settings: settings ?? this.settings,
+      settingsLoaded: settingsLoaded ?? this.settingsLoaded,
     );
   }
 }
 
 /// بيخزن بيانات كل مستخدم في Firestore بالشكل ده:
 ///
-/// users/{uid}                  -> email, createdAt, monthlyBudget
+/// users/{uid}                  -> email, createdAt, monthlyBudget, settings (map)
 /// users/{uid}/readings/{id}    -> قراءات العداد
 /// users/{uid}/appliances/{id}  -> الأجهزة
 ///
@@ -66,6 +76,8 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     monthlyBudget: _defaultBudget,
     records: [],
     appliances: [],
+    settings: const UserSettings(),
+    settingsLoaded: false,
   );
 
   StreamSubscription<User?>? _authSub;
@@ -114,10 +126,23 @@ class ElectricityCubit extends Cubit<ElectricityState> {
   }
 
   void _listenToUserData() {
+    // مستند المستخدم فيه الميزانية والإعدادات مع بعض
     _budgetSub = _userDoc.snapshots().listen((snap) {
-      final budget =
-          (snap.data()?['monthlyBudget'] as num?)?.toDouble() ?? _defaultBudget;
-      if (!isClosed) emit(state.copyWith(monthlyBudget: budget));
+      final data = snap.data();
+      final budget = (data?['monthlyBudget'] as num?)?.toDouble() ??
+          _defaultBudget;
+      final settings = UserSettings.fromMap(
+        data?['settings'] as Map<String, dynamic>?,
+      );
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            monthlyBudget: budget,
+            settings: settings,
+            settingsLoaded: true,
+          ),
+        );
+      }
     }, onError: (_) {});
 
     _recordsSub = _recordsCol.snapshots().listen((snap) {
@@ -192,6 +217,14 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     if (_uid == null) return;
     await _userDoc.set({
       'monthlyBudget': newBudget,
+    }, SetOptions(merge: true));
+  }
+
+  /// بتحفظ إعدادات المستخدم في users/{uid} تحت حقل settings
+  Future<void> updateSettings(UserSettings newSettings) async {
+    if (_uid == null) return;
+    await _userDoc.set({
+      'settings': newSettings.toMap(),
     }, SetOptions(merge: true));
   }
 
