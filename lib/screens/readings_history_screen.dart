@@ -255,10 +255,7 @@ class _EditReadingDialogState extends State<_EditReadingDialog> {
                 border: const OutlineInputBorder(),
                 errorText: _error,
                 errorMaxLines: 3,
-                suffixIcon: SmartInputSuffixButtons(
-                  controller: _currentCtrl,
-                  enableOcr: false,
-                ),
+                suffixIcon: SmartInputSuffixButtons(controller: _currentCtrl),
               ),
             ),
             const SizedBox(height: 12),
