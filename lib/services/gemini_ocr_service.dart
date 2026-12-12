@@ -1,11 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import '../core/constants/api_keys.dart';
 
 /// أنواع أخطاء الـ OCR (الواجهة بتحوّلها لرسائل واضحة للمستخدم)
-enum OcrErrorType { missingKey, timeout, noInternet, server, cancelled, unknown }
+enum OcrErrorType {
+  missingKey,
+  badKey,
+  timeout,
+  noInternet,
+  server,
+  cancelled,
+  unknown,
+}
 
 class OcrException implements Exception {
   final OcrErrorType type;
@@ -27,20 +35,33 @@ class GeminiOcrService {
   /// المفتاح موجود في core/constants/api_keys.dart (الملف ده في .gitignore)
   static const String _apiKey = ApiKeys.geminiApiKey;
 
-  // موديل stable ومتاح دلوقتي. لو عايز أحدث: gemini-3.6-flash أو gemini-3.7-flash
-  static const String _model = 'gemini-3.5-flash';
+  /// موديل Flash-Lite: أسرع وأرخص، وبيفكّر بأقل مستوى افتراضيًا (MINIMAL).
+  /// لو الـ log طلّع خطأ 404 للموديل، ارجع لـ 'gemini-3.5-flash' (بيشتغل بنفس الإعدادات).
+  static const String _model = 'gemini-3.5-flash-lite';
+
+  /// مستوى التفكير: minimal أسرع، ومناسب لاستخراج أرقام من صورة.
+  /// (متحطش thinkingBudget معاه: الموديل بيرجّع خطأ لو الاتنين اتبعتوا)
+  static const String _thinkingLevel = 'minimal';
+
+  /// دقة معالجة الصورة. MEDIUM توازن كويس بين السرعة وقراءة الأرقام الصغيرة.
+  /// لو لسه بطيء جرّب MEDIA_RESOLUTION_LOW (بس ممكن تقل دقة الأرقام الصغيرة).
+  static const String _mediaResolution = 'MEDIA_RESOLUTION_MEDIUM';
+
+  /// الرد الحقيقي أقل من 30 توكن. الحد ده هامش أمان.
+  static const int _maxOutputTokens = 128;
 
   static const String _prompt =
-      'هذه صورة لعداد كهرباء. استخرج قراءة العداد الأساسية (الأرقام المعروضة على الشاشة أو العجلات) '
-      'وأي أرقام أخرى واضحة قد تكون قراءة. تجاهل الرقم التسلسلي للعداد وأرقام الموديل. '
-      'رجّع الأرقام فقط بالإنجليزية (0-9) بدون أي مسافات، والأكثر احتمالاً كقراءة أولاً.';
+      'صورة عداد كهرباء. استخرج قراءة العداد الأساسية (أرقام الشاشة أو العجلات) '
+      'وأي أرقام أخرى واضحة محتملة كقراءة. تجاهل الرقم التسلسلي والموديل. '
+      'الأرقام فقط بالإنجليزية (0-9) والأرجح أولاً.';
 
   static final Dio _dio = Dio(
     BaseOptions(
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/',
-      connectTimeout: const Duration(seconds: 15),
-      sendTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
+      // التايم أوت الكلي (20 ثانية) في الواجهة. دي حدود أقصر للشبكة نفسها
+      connectTimeout: const Duration(seconds: 8),
+      sendTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 15),
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': _apiKey,
@@ -70,6 +91,7 @@ class GeminiOcrService {
     }
 
     final bytes = await image.readAsBytes();
+    final stopwatch = Stopwatch()..start();
 
     try {
       final response = await _dio.post(
@@ -90,13 +112,17 @@ class GeminiOcrService {
             },
           ],
           'generationConfig': {
-            'temperature': 0,
+            // temperature متشالة: موديلات Flash-Lite بتتجاهلها
+            'maxOutputTokens': _maxOutputTokens,
+            'mediaResolution': _mediaResolution,
+            'thinkingConfig': {'thinkingLevel': _thinkingLevel},
             'responseMimeType': 'application/json',
             'responseSchema': {
               'type': 'OBJECT',
               'properties': {
                 'readings': {
                   'type': 'ARRAY',
+                  'maxItems': 4,
                   'items': {'type': 'STRING'},
                 },
               },
@@ -107,6 +133,14 @@ class GeminiOcrService {
       );
 
       final data = response.data as Map<String, dynamic>;
+      if (kDebugMode) {
+        // وقت الطلب + حجم الصورة + عدد التوكنز (thoughtsTokenCount المفروض صفر أو صغير)
+        debugPrint(
+          'OCR: ${stopwatch.elapsedMilliseconds} ms, '
+          'image ${bytes.length ~/ 1024} KB, model $_model, '
+          'usage ${data['usageMetadata']}',
+        );
+      }
       final text = data['candidates']?[0]?['content']?['parts']?[0]?['text'];
       if (text == null) return [];
 
@@ -124,7 +158,17 @@ class GeminiOcrService {
       }
       final code = e.response?.statusCode;
       if (code != null) {
-        debugPrint('Gemini error $code: ${e.response?.data}');
+        final body = '${e.response?.data}';
+        debugPrint('Gemini error $code (${stopwatch.elapsedMilliseconds} ms): $body');
+        // Gemini بيرجّع 400 لما المفتاح غلط، فبنفرّقه عن باقي أخطاء الطلب
+        if ((code == 400 || code == 401 || code == 403) &&
+            (body.contains('API key') || body.contains('API_KEY'))) {
+          throw OcrException(
+            OcrErrorType.badKey,
+            statusCode: code,
+            details: body,
+          );
+        }
         throw OcrException(
           OcrErrorType.server,
           statusCode: code,

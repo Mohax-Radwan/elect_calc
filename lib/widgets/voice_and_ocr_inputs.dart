@@ -89,6 +89,11 @@ class SmartInputSuffixButtons extends StatefulWidget {
 }
 
 class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
+  /// أطول ضلع للصورة قبل الإرسال (بالبكسل) وجودة الـ JPEG.
+  /// أصغر = أسرع. لو الأرقام الصغيرة مبقتش بتتقري زوّدهم (مثلاً 1280 و 80).
+  static const int _ocrMaxSide = 1024;
+  static const int _ocrJpegQuality = 70;
+
   final SpeechToText _speech = SpeechToText();
   bool _isListening = false;
 
@@ -184,8 +189,9 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
     try {
       picked = await ImagePicker().pickImage(
         source: source,
-        maxWidth: 1600,
-        imageQuality: 85,
+        maxWidth: _ocrMaxSide.toDouble(),
+        maxHeight: _ocrMaxSide.toDouble(),
+        imageQuality: _ocrJpegQuality,
       );
     } catch (_) {
       await _showMessageDialog(
@@ -203,11 +209,13 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
     switch (e.type) {
       case OcrErrorType.missingKey:
         return _Msg.missingKey;
+      case OcrErrorType.badKey:
+        return _Msg.keyProblem;
       case OcrErrorType.noInternet:
         return _Msg.noInternet;
       case OcrErrorType.server:
         final code = e.statusCode ?? 0;
-        if (code == 400 || code == 401 || code == 403) return _Msg.keyProblem;
+        if (code == 401 || code == 403) return _Msg.keyProblem;
         if (code == 429) return _Msg.tooManyRequests;
         if (code >= 500) return _Msg.serverDown;
         return _Msg.serverError;
@@ -301,7 +309,9 @@ class _SmartInputSuffixButtonsState extends State<SmartInputSuffixButtons> {
     }
 
     if (failure != null) {
-      final canRetry = failure.type != OcrErrorType.missingKey;
+      final canRetry =
+          failure.type != OcrErrorType.missingKey &&
+          failure.type != OcrErrorType.badKey;
       final choice = await _showMessageDialog(
         title: _Msg.errorTitle,
         message: _messageFor(failure),
