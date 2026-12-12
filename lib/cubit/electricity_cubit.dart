@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:elect_calc/services/local_cashe.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -110,6 +111,9 @@ class ElectricityCubit extends Cubit<ElectricityState> {
     settingsLoaded: false,
   );
 
+  /// كاش Hive لبيانات المستخدم الحالي (الخطوة 9)
+  final LocalCache _cache = LocalCache();
+
   StreamSubscription<User?>? _authSub;
   StreamSubscription<dynamic>? _budgetSub;
   StreamSubscription<dynamic>? _recordsSub;
@@ -134,14 +138,45 @@ class ElectricityCubit extends Cubit<ElectricityState> {
 
     _uid = user?.uid;
     emit(_emptyState());
-    if (user == null) return;
+    if (user == null) {
+      // تسجيل خروج: بنقفل الـ boxes (الملفات بتفضل على القرص لنفس المستخدم)
+      if (_uid == null) await _cache.close();
+      return;
+    }
 
     final uid = user.uid;
+    // الأول نعرض اللي في الكاش فورًا، من غير ما نستنى النت ولا النقل القديم
+    await _loadFromCache(uid);
+    if (isClosed || _uid != uid) return;
+
     _ensureUserDoc(user);
     await _migrateLocalDataIfAny();
 
     if (isClosed || _uid != uid) return;
-    _listenToUserData();
+    _listenToUserData(uid);
+  }
+
+  /// بتفتح boxes المستخدم وتبعت حالته المخزّنة (لو موجودة).
+  /// `settingsLoaded` بتبقى true بس لو مستند المستخدم اتحفظ قبل كده،
+  /// عشان مستخدم جديد متتفتحلوش الشاشة الرئيسية قبل ما نعرف إعداداته.
+  Future<void> _loadFromCache(String uid) async {
+    try {
+      await _cache.open(uid);
+      if (isClosed || _uid != uid) return;
+      final cached = _cache.read(uid);
+      if (cached == null) return;
+      emit(
+        state.copyWith(
+          monthlyBudget: cached.monthlyBudget ?? _defaultBudget,
+          settings: cached.settings,
+          records: cached.records,
+          appliances: cached.appliances,
+          settingsLoaded: cached.hasUserDoc,
+        ),
+      );
+    } catch (_) {
+      // الكاش اختياري: لو فشل نكمّل من Firestore عادي
+    }
   }
 
   /// بنتأكد إن مستند المستخدم موجود (من غير ما نكتب فوق الميزانية)
@@ -155,9 +190,12 @@ class ElectricityCubit extends Cubit<ElectricityState> {
         .catchError((_) {});
   }
 
-  void _listenToUserData() {
+  void _listenToUserData(String uid) {
     // مستند المستخدم فيه الميزانية والإعدادات مع بعض
     _budgetSub = _userDoc.snapshots().listen((snap) {
+      // مستند مش موجود جاي من الكاش المحلي لـ Firestore: مش معناه إنه فعلاً
+      // مش موجود (ممكن نكون أوفلاين). بنسيب اللي معروض ونستنى رد السيرفر.
+      if (!snap.exists && snap.metadata.isFromCache) return;
       final data = snap.data();
       final budget =
           (data?['monthlyBudget'] as num?)?.toDouble() ?? _defaultBudget;
@@ -172,22 +210,39 @@ class ElectricityCubit extends Cubit<ElectricityState> {
             settingsLoaded: true,
           ),
         );
+        _cache.saveUser(uid, monthlyBudget: budget, settings: settings);
       }
     }, onError: (_) {});
 
     _recordsSub = _recordsCol.snapshots().listen((snap) {
+      // نفس الفكرة: قائمة فاضية من الكاش من غير كتابات معلّقة مش موثوقة
+      if (_isUnreliableEmpty(snap)) return;
       final list = snap.docs.map((d) => MeterRecord.fromMap(d.data())).toList()
         ..sort((a, b) => b.date.compareTo(a.date)); // الأحدث أولاً
-      if (!isClosed) emit(state.copyWith(records: list));
+      if (!isClosed) {
+        emit(state.copyWith(records: list));
+        _cache.saveRecords(uid, list);
+      }
     }, onError: (_) {});
 
     _appliancesSub = _appliancesCol.snapshots().listen((snap) {
+      if (_isUnreliableEmpty(snap)) return;
       final list =
           snap.docs.map((d) => ApplianceItem.fromMap(d.data())).toList()
             ..sort((a, b) => a.id.compareTo(b.id)); // بترتيب الإضافة
-      if (!isClosed) emit(state.copyWith(appliances: list));
+      if (!isClosed) {
+        emit(state.copyWith(appliances: list));
+        _cache.saveAppliances(uid, list);
+      }
     }, onError: (_) {});
   }
+
+  /// لقطة فاضية جاية من الكاش المحلي ومفيهاش كتابات معلّقة: ممكن تكون مجرد
+  /// إن الأوفلاين مفيهوش بيانات، فمنمسحش بيها اللي في الشاشة والكاش.
+  bool _isUnreliableEmpty(QuerySnapshot<Map<String, dynamic>> snap) =>
+      snap.docs.isEmpty &&
+      snap.metadata.isFromCache &&
+      !snap.metadata.hasPendingWrites;
 
   Future<void> _cancelDataSubs() async {
     await _budgetSub?.cancel();
@@ -448,33 +503,52 @@ class ElectricityCubit extends Cubit<ElectricityState> {
 
   /// بتمسح كل بيانات المستخدم من Firestore (بتتنادى قبل حذف الحساب).
   /// الـ Batch في Firestore حده 500 عملية، فبنقسّم المسح على دفعات.
+  /// وبتمسح الكاش المحلي بتاعه من القرص (`deleteBoxFromDisk`).
   Future<void> deleteAllUserData() async {
-    if (_uid == null) return;
-    final readings = await _recordsCol.get();
-    final appliances = await _appliancesCol.get();
+    final uid = _uid;
+    if (uid == null) return;
 
-    final refs = <DocumentReference<Map<String, dynamic>>>[
-      ...readings.docs.map((d) => d.reference),
-      ...appliances.docs.map((d) => d.reference),
-    ];
+    // نوقف الـ listeners الأول عشان عمليات المسح متتكتبش تاني في الكاش
+    await _cancelDataSubs();
 
-    const chunkSize = 400;
-    for (var i = 0; i < refs.length; i += chunkSize) {
-      final batch = FirebaseFirestore.instance.batch();
-      final end = i + chunkSize > refs.length ? refs.length : i + chunkSize;
-      for (final ref in refs.sublist(i, end)) {
-        batch.delete(ref);
+    try {
+      final readings = await _recordsCol.get();
+      final appliances = await _appliancesCol.get();
+
+      final refs = <DocumentReference<Map<String, dynamic>>>[
+        ...readings.docs.map((d) => d.reference),
+        ...appliances.docs.map((d) => d.reference),
+      ];
+
+      const chunkSize = 400;
+      for (var i = 0; i < refs.length; i += chunkSize) {
+        final batch = FirebaseFirestore.instance.batch();
+        final end = i + chunkSize > refs.length ? refs.length : i + chunkSize;
+        for (final ref in refs.sublist(i, end)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
       }
-      await batch.commit();
+      // مستند المستخدم في الآخر
+      await _userDoc.delete();
+    } catch (_) {
+      // فشل المسح (مثلاً مفيش نت): نرجّع الاستماع عشان الشاشة تفضل شغالة
+      if (!isClosed && _uid == uid) _listenToUserData(uid);
+      rethrow;
     }
-    // مستند المستخدم في الآخر
-    await _userDoc.delete();
+
+    await _cache.deleteForUser(uid);
+    // بيانات المستخدم اتمسحت: نفضّي الشاشة لحد ما حذف الحساب يرجّعنا لشاشة الدخول
+    if (!isClosed && _uid == uid) {
+      emit(_emptyState().copyWith(settingsLoaded: true));
+    }
   }
 
   @override
   Future<void> close() async {
     await _authSub?.cancel();
     await _cancelDataSubs();
+    await _cache.close();
     return super.close();
   }
 
