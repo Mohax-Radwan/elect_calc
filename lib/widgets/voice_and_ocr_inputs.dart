@@ -7,23 +7,14 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import '../core/spoken_number_parser.dart';
 import '../services/gemini_ocr_service.dart';
 
 class InputAssistUtils {
-  /// تحويل الأرقام العربية (٠-٩) إلى أرقام إنجليزية (0-9) واستخراج القيمة الرقمية
-  static String extractNumericValue(String rawText) {
-    const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-    const englishDigits = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-
-    String normalized = rawText;
-    for (int i = 0; i < arabicDigits.length; i++) {
-      normalized = normalized.replaceAll(arabicDigits[i], englishDigits[i]);
-    }
-    normalized = normalized.replaceAll(' ', '');
-
-    final match = RegExp(r'\d+(\.\d+)?').firstMatch(normalized);
-    return match?.group(0) ?? '';
-  }
+  /// بتحوّل الكلام المسموع (أرقام أو كلمات زي "ألف وميتين وخمسين") لرقم نصي،
+  /// أو '' لو مفهمتش. المنطق كله في core/spoken_number_parser.dart
+  static String extractNumericValue(String rawText) =>
+      parseSpokenNumber(rawText) ?? '';
 }
 
 /// كل نصوص رسائل الـ OCR والصوت في مكان واحد (عشان تتحوّل لـ tr() بسهولة)
