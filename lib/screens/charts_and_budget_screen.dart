@@ -64,6 +64,15 @@ class ChartsAndBudgetScreen extends StatelessWidget {
             budget,
           );
 
+          // ---- الميزانية على التوقع (الخطوة 11) ----
+          final periodSummary = state.periodSummary;
+          final showProjection = periodSummary.hasReadings;
+          final projectedCost = state.projectedCost;
+          final projectedOver = projectedCost > budget;
+          final isEarlyProjection =
+              periodSummary.daysPassed <
+              PeriodCalculator.minDaysForReliableProjection;
+
           // ---- بيانات الدورات (الخطوة 9) ----
           final history = PeriodCalculator.history(
             records: state.records,
@@ -151,6 +160,44 @@ class ChartsAndBudgetScreen extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (showProjection) ...[
+                        const Divider(height: 24),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.trending_up,
+                              size: 20,
+                              color: projectedOver ? Colors.red : Colors.teal,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'بالمعدل ده هتوصل لـ ${projectedCost.toStringAsFixed(1)} ج.م آخر الدورة'
+                                '${projectedOver ? ' (أعلى من الميزانية بـ ${(projectedCost - budget).toStringAsFixed(1)} ج.م)' : ' (في حدود الميزانية)'}',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  height: 1.4,
+                                  color: projectedOver
+                                      ? Colors.red
+                                      : Colors.teal,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (isEarlyProjection) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'التوقع لسه تقريبي لأن الدورة في أولها '
+                            '(${periodSummary.daysPassed} يوم بس).',
+                            style: TextStyle(
+                              color: Colors.orange.shade800,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),

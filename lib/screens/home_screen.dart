@@ -141,6 +141,19 @@ class HomeScreen extends StatelessWidget {
                           '(حوالي ${state.projectedCost.toStringAsFixed(1)} ج.م)',
                           style: const TextStyle(height: 1.4),
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          state.projectedCost > state.monthlyBudget
+                              ? 'ده أعلى من ميزانيتك (${state.monthlyBudget.toStringAsFixed(0)} ج.م) بـ ${(state.projectedCost - state.monthlyBudget).toStringAsFixed(1)} ج.م'
+                              : 'ده في حدود ميزانيتك (${state.monthlyBudget.toStringAsFixed(0)} ج.م)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            height: 1.4,
+                            color: state.projectedCost > state.monthlyBudget
+                                ? Colors.red
+                                : Colors.teal,
+                          ),
+                        ),
                       ],
                     ),
                   ),
