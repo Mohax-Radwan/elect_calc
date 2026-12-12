@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../core/period_calculator.dart';
 import '../cubit/electricity_cubit.dart';
 import '../models/app_models.dart';
+import 'spike_banner.dart';
 import 'voice_and_ocr_inputs.dart';
 
 /// بتفتح شاشة إضافة قراءة، ولما تتحفظ بتعرض نتيجة الحساب.
@@ -173,9 +174,7 @@ class _AddReadingSheetState extends State<_AddReadingSheet> {
             OutlinedButton.icon(
               onPressed: _pickDate,
               icon: const Icon(Icons.calendar_today),
-              label: Text(
-                'التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}',
-              ),
+              label: Text('التاريخ: ${DateFormat('yyyy/MM/dd').format(_date)}'),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -225,6 +224,12 @@ Future<void> _showResultDialog(BuildContext context, MeterRecord rec) {
   final kwh = summary.consumptionKwh;
   final breakdown = ElectricityTariffCalculator.calculateDetailedBreakdown(kwh);
   final remaining = breakdown.remainingToNextTier;
+
+  // قفزة في الاستهلاك مقارنة بالمعتاد (الخطوة 12)
+  final spike = PeriodCalculator.detectSpike(
+    records: [...others, rec],
+    recordId: rec.id,
+  );
 
   String tierMessage;
   if (remaining == null) {
@@ -277,6 +282,10 @@ Future<void> _showResultDialog(BuildContext context, MeterRecord rec) {
                       color: Colors.deepOrange,
                     ),
                   ),
+                  if (spike != null) ...[
+                    const SizedBox(height: 12),
+                    SpikeBanner(spike: spike, showDate: false),
+                  ],
                   const Divider(height: 24),
                   Text(
                     breakdown.tierName,

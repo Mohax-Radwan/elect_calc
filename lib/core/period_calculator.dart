@@ -138,9 +138,11 @@ class UsageSegment {
 
   /// عدد الأيام في المدة (بيشمل اليوم الأول والأخير)
   int get days =>
-      DateTime.utc(to.year, to.month, to.day)
-          .difference(DateTime.utc(from.year, from.month, from.day))
-          .inDays +
+      DateTime.utc(
+        to.year,
+        to.month,
+        to.day,
+      ).difference(DateTime.utc(from.year, from.month, from.day)).inDays +
       1;
 
   /// متوسط الاستهلاك اليومي في المدة دي
@@ -162,18 +164,50 @@ class DailyDistribution {
   bool get isEmpty => days.isEmpty;
 }
 
+/// قفزة في الاستهلاك: متوسط يومي أعلى بكتير من المعتاد
+class SpikeInfo {
+  /// القراءة اللي ظهرت فيها القفزة
+  final MeterRecord record;
+
+  /// متوسط الاستهلاك اليومي بين القراءة دي واللي قبلها
+  final double dailyKwh;
+
+  /// المتوسط اليومي المعتاد (من آخر القراءات اللي قبلها)
+  final double baselineDailyKwh;
+
+  const SpikeInfo({
+    required this.record,
+    required this.dailyKwh,
+    required this.baselineDailyKwh,
+  });
+
+  /// القفزة كام مرة قد المعتاد
+  double get ratio => baselineDailyKwh > 0 ? dailyKwh / baselineDailyKwh : 0.0;
+}
+
 /// دوال نقية (من غير Firebase ولا UI) لحسابات الدورة
 class PeriodCalculator {
+  /// الاستهلاك اليومي لازم يعدّي المعتاد بالمعامل ده عشان نعتبره قفزة
+  static const double spikeRatio = 1.5;
+
+  /// أقل متوسط يومي (ك.و.س) نعتبره قفزة، عشان الفروق الصغيرة في الاستهلاك
+  /// المنخفض متطلّعش تنبيه من غير داعي
+  static const double spikeMinDailyKwh = 1.0;
+
+  /// عدد القراءات السابقة اللي بنحسب منها الاستهلاك المعتاد
+  static const int spikeBaselineReadings = 3;
+
   /// أقل عدد أيام عشان نعتبر التوقع موثوق (قبلها بنعرض تنبيه إنه تقريبي)
   static const int minDaysForReliableProjection = 7;
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
   /// عدد الأيام بين تاريخين (بالتاريخ بس، من غير تأثير التوقيت الصيفي)
-  static int _daysBetween(DateTime a, DateTime b) =>
-      DateTime.utc(b.year, b.month, b.day)
-          .difference(DateTime.utc(a.year, a.month, a.day))
-          .inDays;
+  static int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
+    b.year,
+    b.month,
+    b.day,
+  ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
   /// بداية الدورة اللي [today] واقع فيها
   static DateTime periodStartFor(DateTime today, int cycleDay) {
@@ -218,7 +252,9 @@ class PeriodCalculator {
         start: start,
         nextStart: next,
         totalDays: totalDays,
-        daysPassed: (_daysBetween(start, today) + 1).clamp(1, totalDays).toInt(),
+        daysPassed: (_daysBetween(start, today) + 1)
+            .clamp(1, totalDays)
+            .toInt(),
         consumptionKwh: 0.0,
         hasReadings: false,
       );
@@ -232,7 +268,9 @@ class PeriodCalculator {
       start: start,
       nextStart: next,
       totalDays: totalDays,
-      daysPassed: (_daysBetween(start, lastDate) + 1).clamp(1, totalDays).toInt(),
+      daysPassed: (_daysBetween(start, lastDate) + 1)
+          .clamp(1, totalDays)
+          .toInt(),
       consumptionKwh: kwh > 0 ? kwh : 0.0,
       hasReadings: true,
       lastReadingDate: lastDate,
@@ -373,5 +411,57 @@ class PeriodCalculator {
       ],
       peak: peak,
     );
+  }
+
+  /// عدد أيام الفترة بين قراءتين (بحد أدنى يوم، عشان قراءتين في نفس اليوم)
+  static double _intervalDays(MeterRecord prev, MeterRecord r) {
+    final d = _daysBetween(prev.date, r.date);
+    return d < 1 ? 1.0 : d.toDouble();
+  }
+
+  /// بتشوف لو القراءة [recordId] فيها قفزة في الاستهلاك.
+  ///
+  /// بنقارن المتوسط اليومي بين القراءة واللي قبلها بالمتوسط اليومي لآخر
+  /// [spikeBaselineReadings] قراءات قبلها. لو أعلى من [spikeRatio] مرة
+  /// (وأعلى من [spikeMinDailyKwh]) بنرجّع [SpikeInfo].
+  ///
+  /// بترجّع null لو مفيش قراءات كفاية للمقارنة (محتاجين قراءتين قبلها على
+  /// الأقل)، أو القراءة نفسها تصفير/تغيير عداد (استهلاكها مش قابل للمقارنة).
+  /// القراءات اللي isReset مش بتدخل في حساب المعتاد.
+  static SpikeInfo? detectSpike({
+    required List<MeterRecord> records,
+    required String recordId,
+  }) {
+    final asc = [...records]..sort((a, b) => a.date.compareTo(b.date));
+    final i = asc.indexWhere((r) => r.id == recordId);
+    if (i < 2) return null;
+
+    final r = asc[i];
+    if (r.isReset || r.consumptionKwh <= 0) return null;
+    final daily = r.consumptionKwh / _intervalDays(asc[i - 1], r);
+
+    var baseKwh = 0.0;
+    var baseDays = 0.0;
+    var used = 0;
+    for (var j = i - 1; j >= 1 && used < spikeBaselineReadings; j--) {
+      final b = asc[j];
+      if (b.isReset) continue;
+      baseKwh += b.consumptionKwh;
+      baseDays += _intervalDays(asc[j - 1], b);
+      used++;
+    }
+    if (baseDays <= 0 || baseKwh <= 0) return null;
+
+    final baseline = baseKwh / baseDays;
+    if (daily < spikeMinDailyKwh || daily < baseline * spikeRatio) return null;
+
+    return SpikeInfo(record: r, dailyKwh: daily, baselineDailyKwh: baseline);
+  }
+
+  /// نفس [detectSpike] بس لآخر قراءة مسجّلة (null لو مفيش قراءات)
+  static SpikeInfo? detectLatestSpike(List<MeterRecord> records) {
+    if (records.isEmpty) return null;
+    final latest = records.reduce((a, b) => a.date.isAfter(b.date) ? a : b);
+    return detectSpike(records: records, recordId: latest.id);
   }
 }
